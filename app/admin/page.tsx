@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import WebSources from "@/components/WebSources";
 
 type E = { id:string; name:string; start_at:string; area:string|null; is_visible:boolean; source:string };
 export default function AdminPage() {
@@ -17,7 +18,7 @@ export default function AdminPage() {
   async function hide(id:string, visible:boolean){await fetch("/api/admin/events",{method:"PATCH",headers:{"Content-Type":"application/json","x-admin-secret":secret},body:JSON.stringify({id,is_visible:!visible})});load()}
   return <main className="admin-wrap"><a href="/" className="back">← Back to What's On?</a><h1>Admin desk</h1><p>Manage local listings and moderate imported events.</p>
     {!unlocked ? <section className="admin-panel"><h2>Admin access</h2><form onSubmit={e=>{e.preventDefault();sessionStorage.setItem("wo_admin",secret);load()}}><label>Admin password<input type="password" value={secret} onChange={e=>setSecret(e.target.value)} required/></label><button>Unlock admin</button></form></section> :
-    <><section className="admin-panel"><h2>Add a local event</h2><form onSubmit={add} className="admin-form">
+    <><WebSources secret={secret}/><section className="admin-panel"><h2>Add a local event</h2><form onSubmit={add} className="admin-form">
       <label>Event name<input required value={form.name} onChange={e=>setForm({...form,name:e.target.value})}/></label>
       <label>Date & time<input required type="datetime-local" value={form.start_at} onChange={e=>setForm({...form,start_at:e.target.value})}/></label>
       <label>Venue<input value={form.venue} onChange={e=>setForm({...form,venue:e.target.value})}/></label>

@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Bookmark, CalendarDays, Check, ChevronDown, Compass, Flame, Moon, Search, Sun, Ticket, X } from "lucide-react";
+import { Bookmark, CalendarDays, Check, ChevronDown, Compass, Flame, MapPin, Moon, Search, Sun, Ticket, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import Places from "@/components/Places";
 
 type EventItem = {
   id: string; name: string; description: string | null; start_at: string;
@@ -34,13 +35,13 @@ function deviceId() {
 
 export default function EventsApp() {
   const [events, setEvents] = useState<EventItem[]>([]);
-  const [tab, setTab] = useState<"home" | "popular" | "saved">("home");
+  const [tab, setTab] = useState<"home" | "popular" | "saved" | "places">("home");
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("All");
   const [area, setArea] = useState("All areas");
   const [date, setDate] = useState("");
   const [freeOnly, setFreeOnly] = useState(false);
-  const [age, setAge] = useState("any");
+  const [age, setAge] = useState("under18");
   const [saved, setSaved] = useState<string[]>([]);
   const [going, setGoing] = useState<string[]>([]);
   const [dark, setDark] = useState(true);
@@ -53,8 +54,15 @@ export default function EventsApp() {
       setLoading(false);
       return;
     }
-    const { data, error } = await supabase.from("event_public").select("*").order("start_at", { ascending: true });
-    if (!error && data) setEvents(data as EventItem[]);
+    // Supabase returns at most 1,000 rows per request, so read in pages.
+    const all: EventItem[] = [];
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await supabase.from("event_public").select("*").order("start_at", { ascending: true }).order("id").range(from, from + 999);
+      if (error || !data) break;
+      all.push(...(data as EventItem[]));
+      if (data.length < 1000) break;
+    }
+    setEvents(all);
     setLoading(false);
   }
   useEffect(() => {
@@ -94,7 +102,9 @@ export default function EventsApp() {
     if (freeOnly && !e.is_free) return false;
     // Unknown age limits are excluded from age-specific views: never imply
     // that an event is suitable for under-18s when the organiser has not said.
-    if (age !== "any" && (e.age_min == null || e.age_min > Number(age))) return false;
+    // By default, 18+ and Nightlife listings stay hidden until the visitor opts in.
+    if (age === "under18" && ((e.age_min ?? 0) >= 18 || e.category === "Nightlife")) return false;
+    if (age === "16" && (e.age_min == null || e.age_min > 16)) return false;
     return true;
   }).filter(e => tab !== "saved" || saved.includes(e.id))
     .sort((a,b) => tab === "popular" ? b.going_count - a.going_count : new Date(a.start_at).getTime() - new Date(b.start_at).getTime()), [events, query, category, area, date, freeOnly, age, tab, saved]);
@@ -114,16 +124,18 @@ export default function EventsApp() {
       <button className={tab==="home"?"active":""} onClick={()=>setTab("home")}><Compass size={17}/> Discover</button>
       <button className={tab==="popular"?"active":""} onClick={()=>setTab("popular")}><Flame size={17}/> Popular</button>
       <button className={tab==="saved"?"active":""} onClick={()=>setTab("saved")}><Bookmark size={17}/> Saved <span className="count">{saved.length}</span></button>
+      <button className={tab==="places"?"active":""} onClick={()=>setTab("places")}><MapPin size={17}/> Places</button>
     </nav>
+    {tab==="places" ? <Places adult={age==="any"} onAdult={()=>setAge("any")}/> : <>
     <section className="filters">
       <div className="filter-row">
         <label><span>Category</span><select value={category} onChange={e=>setCategory(e.target.value)}>{categories.map(c=><option key={c}>{c}</option>)}</select></label>
         <label><span>Area</span><select value={area} onChange={e=>setArea(e.target.value)}>{areas.map(a=><option key={a}>{a}</option>)}</select></label>
         <label><span>Date</span><input type="date" value={date} onChange={e=>setDate(e.target.value)}/></label>
-        <label><span>Age</span><select value={age} onChange={e=>setAge(e.target.value)}><option value="any">Any</option><option value="16">16+</option><option value="18">18+</option></select></label>
+        <label><span>Age</span><select value={age} onChange={e=>setAge(e.target.value)}><option value="under18">Hide 18+</option><option value="16">Confirmed 16+ only</option><option value="any">I&apos;m 18+: show all</option></select></label>
       </div>
       <button className={`free-toggle ${freeOnly?"selected":""}`} onClick={()=>setFreeOnly(!freeOnly)}><span className="checkbox">{freeOnly?<Check size={13}/>:null}</span> Free events only</button>
-      <button className="clear-filters" onClick={()=>{setQuery("");setCategory("All");setArea("All areas");setDate("");setAge("any");setFreeOnly(false)}}>Clear filters</button>
+      <button className="clear-filters" onClick={()=>{setQuery("");setCategory("All");setArea("All areas");setDate("");setAge("under18");setFreeOnly(false)}}>Clear filters</button>
     </section>
     <section className="events-section">
       <div className="section-heading"><div><div className="eyebrow">{tab==="popular"?"THE CROWD HAS SPOKEN":tab==="saved"?"YOUR SHORTLIST":"OUT THERE, LONDON"}</div><h2>{tab==="popular"?"Popular right now":tab==="saved"?"Saved events":"Coming up"}</h2></div><span className="result-count">{visible.length} EVENTS</span></div>
@@ -146,6 +158,7 @@ export default function EventsApp() {
           </div>
         </article>)}</div>}
     </section>
+    </>}
     <footer><b>WHAT'S ON<span className="brand-dot">?</span></b><span>Made for London. Made for you.</span><a href="/admin">Admin</a><small>Age limits are supplied by organisers. Always check before booking.</small></footer>
   </main>;
 }
