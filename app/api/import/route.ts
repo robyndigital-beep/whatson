@@ -30,14 +30,22 @@ export async function GET(request: Request) {
   try {
     const lat = process.env.LONDON_LAT || "51.5072", lon = process.env.LONDON_LON || "-0.1276";
     const url = new URL("https://app.ticketmaster.com/discovery/v2/events.json");
-    url.search = new URLSearchParams({ apikey: apiKey, latlong: `${lat},${lon}`, radius: "35", unit: "km", countryCode: "GB", size: "200", sort: "date,asc", includeTBA: "yes", includeTBD: "yes" }).toString();
-    const response = await fetch(url, { cache: "no-store" });
-    if (!response.ok) throw new Error(`Ticketmaster returned ${response.status}`);
-    const json = await response.json();
-    const items = json?._embedded?.events || [];
+    url.search = new URLSearchParams({ apikey: apiKey, latlong: `${lat},${lon}`, radius: "35", unit: "km", countryCode: "GB", size: "200", sort: "date,asc", startDateTime: new Date().toISOString().slice(0, 19) + "Z", includeTBA: "yes", includeTBD: "yes" }).toString();
+    // Ticketmaster serves at most 1,000 results for one search: five pages of 200.
+    const items: any[] = [];
+    for (let page = 0; page < 5; page++) {
+      url.searchParams.set("page", String(page));
+      const response = await fetch(url, { cache: "no-store" });
+      if (!response.ok) throw new Error(`Ticketmaster returned ${response.status}`);
+      const json = await response.json();
+      items.push(...(json?._embedded?.events || []));
+      if (page + 1 >= (json?.page?.totalPages ?? 0)) break;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
     const now = new Date().toISOString();
     const db = adminDb();
-    let imported = 0;
+    const rows = new Map<string, Record<string, unknown>>();
+    const cancelledIds: string[] = [];
     for (const e of items) {
       const venue = e?._embedded?.venues?.[0];
       const localDate = e?.dates?.start?.dateTime || (e?.dates?.start?.localDate ? `${e.dates.start.localDate}T${e.dates.start.localTime || "20:00:00"}` : null);
@@ -45,18 +53,16 @@ export async function GET(request: Request) {
       const cancelled = e?.dates?.status?.code === "cancelled";
       const eventDate = new Date(localDate);
       if (Number.isNaN(eventDate.getTime())) continue;
-      if (cancelled) {
-        await db.from("events").update({ status: "cancelled", updated_at: new Date().toISOString() })
-          .eq("source", "ticketmaster").eq("external_id", e.id);
-        continue;
-      }
+      if (cancelled) { cancelledIds.push(e.id); continue; }
       if (eventDate.toISOString() < now) continue;
       const price = e?.priceRanges?.[0];
       // Only trust an explicit numeric minimum-age field. legalAgeEnforced is
       // a flag, not an age, so it must never be interpreted as "18+".
       const ageCandidate = e?.ageRestrictions?.minimumAge ?? e?.ageRestrictions?.ageLimit;
+      // Also trust wording such as "18+" in the event's own name or notes.
+      const saysAdult = /\b(18\s*\+|over[- ]18s)/i.test(`${e.name} ${e.info || ""} ${e.pleaseNote || ""}`);
       const rawAge = Number.isInteger(Number(ageCandidate)) && ageCandidate !== null && ageCandidate !== undefined
-        ? Number(ageCandidate) : null;
+        ? Number(ageCandidate) : saysAdult ? 18 : null;
       const area = areaFor([venue?.name, venue?.city?.name, venue?.address?.line1].filter(Boolean).join(" "));
       const row = {
         source: "ticketmaster", external_id: e.id, name: e.name,
@@ -68,13 +74,23 @@ export async function GET(request: Request) {
         ticket_url: e.url || null, image_url: e.images?.find((i: any) => i.ratio === "16_9")?.url || e.images?.[0]?.url || null,
         status: "active", updated_at: new Date().toISOString()
       };
-      const { error } = await db.from("events").upsert(row, { onConflict: "source,external_id" });
-      if (!error) imported++;
+      rows.set(e.id, row);
+    }
+    // Save in batches, and report a failure instead of skipping it silently.
+    const all = [...rows.values()];
+    for (let start = 0; start < all.length; start += 200) {
+      const { error } = await db.from("events").upsert(all.slice(start, start + 200), { onConflict: "source,external_id" });
+      if (error) throw new Error(`Saving events failed: ${error.message}`);
+    }
+    for (let start = 0; start < cancelledIds.length; start += 100) {
+      const { error } = await db.from("events").update({ status: "cancelled", updated_at: now })
+        .eq("source", "ticketmaster").in("external_id", cancelledIds.slice(start, start + 100));
+      if (error) throw new Error(`Cancelling events failed: ${error.message}`);
     }
     // The public view hides past and cancelled events by status and date.
     // is_visible is left alone so that an admin's Hide choice survives imports.
     await db.from("events").update({ status: "past" }).lt("start_at", now);
-    return NextResponse.json({ ok: true, received: items.length, imported, hiddenPast: true });
+    return NextResponse.json({ ok: true, received: items.length, imported: all.length, hiddenPast: true });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Import failed" }, { status: 500 });
   }

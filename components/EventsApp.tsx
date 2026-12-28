@@ -53,8 +53,15 @@ export default function EventsApp() {
       setLoading(false);
       return;
     }
-    const { data, error } = await supabase.from("event_public").select("*").order("start_at", { ascending: true });
-    if (!error && data) setEvents(data as EventItem[]);
+    // Supabase returns at most 1,000 rows per request, so read in pages.
+    const all: EventItem[] = [];
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await supabase.from("event_public").select("*").order("start_at", { ascending: true }).order("id").range(from, from + 999);
+      if (error || !data) break;
+      all.push(...(data as EventItem[]));
+      if (data.length < 1000) break;
+    }
+    setEvents(all);
     setLoading(false);
   }
   useEffect(() => {

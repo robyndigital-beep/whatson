@@ -26,7 +26,7 @@ create table if not exists public.events (
   constraint events_age_min_check check (age_min is null or age_min >= 0)
 );
 create unique index if not exists events_source_external_id_unique
-  on public.events(source, external_id) where external_id is not null;
+  on public.events(source, external_id);
 
 create table if not exists public.event_votes (
   id uuid primary key default gen_random_uuid(),
@@ -35,6 +35,7 @@ create table if not exists public.event_votes (
   created_at timestamptz not null default now(),
   unique(event_id, device_hash)
 );
+alter table public.event_votes add column if not exists ip_hash text;
 create index if not exists event_votes_event_id_idx on public.event_votes(event_id);
 
 -- Public read-only projection: never exposes device hashes.
