@@ -46,7 +46,7 @@ export async function GET(request: Request) {
       const eventDate = new Date(localDate);
       if (Number.isNaN(eventDate.getTime())) continue;
       if (cancelled) {
-        await db.from("events").update({ status: "cancelled", is_visible: false, updated_at: new Date().toISOString() })
+        await db.from("events").update({ status: "cancelled", updated_at: new Date().toISOString() })
           .eq("source", "ticketmaster").eq("external_id", e.id);
         continue;
       }
@@ -66,14 +66,14 @@ export async function GET(request: Request) {
         currency: price?.currency || "GBP", is_free: price?.min === 0 && price?.max === 0,
         age_min: rawAge, age_label: rawAge ? `${rawAge}+` : "Check with organiser",
         ticket_url: e.url || null, image_url: e.images?.find((i: any) => i.ratio === "16_9")?.url || e.images?.[0]?.url || null,
-        status: "active", is_visible: true, updated_at: new Date().toISOString()
+        status: "active", updated_at: new Date().toISOString()
       };
       const { error } = await db.from("events").upsert(row, { onConflict: "source,external_id" });
       if (!error) imported++;
     }
-    // Past events are hidden on every run. Cancelled records are hidden by status.
-    await db.from("events").update({ is_visible: false, status: "past" }).lt("start_at", now);
-    await db.from("events").update({ is_visible: false }).eq("status", "cancelled");
+    // The public view hides past and cancelled events by status and date.
+    // is_visible is left alone so that an admin's Hide choice survives imports.
+    await db.from("events").update({ status: "past" }).lt("start_at", now);
     return NextResponse.json({ ok: true, received: items.length, imported, hiddenPast: true });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Import failed" }, { status: 500 });

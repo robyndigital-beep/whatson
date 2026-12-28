@@ -40,7 +40,7 @@ export default function EventsApp() {
   const [area, setArea] = useState("All areas");
   const [date, setDate] = useState("");
   const [freeOnly, setFreeOnly] = useState(false);
-  const [age, setAge] = useState("any");
+  const [age, setAge] = useState("under18");
   const [saved, setSaved] = useState<string[]>([]);
   const [going, setGoing] = useState<string[]>([]);
   const [dark, setDark] = useState(true);
@@ -94,7 +94,9 @@ export default function EventsApp() {
     if (freeOnly && !e.is_free) return false;
     // Unknown age limits are excluded from age-specific views: never imply
     // that an event is suitable for under-18s when the organiser has not said.
-    if (age !== "any" && (e.age_min == null || e.age_min > Number(age))) return false;
+    // By default, 18+ and Nightlife listings stay hidden until the visitor opts in.
+    if (age === "under18" && ((e.age_min ?? 0) >= 18 || e.category === "Nightlife")) return false;
+    if (age === "16" && (e.age_min == null || e.age_min > 16)) return false;
     return true;
   }).filter(e => tab !== "saved" || saved.includes(e.id))
     .sort((a,b) => tab === "popular" ? b.going_count - a.going_count : new Date(a.start_at).getTime() - new Date(b.start_at).getTime()), [events, query, category, area, date, freeOnly, age, tab, saved]);
@@ -120,10 +122,10 @@ export default function EventsApp() {
         <label><span>Category</span><select value={category} onChange={e=>setCategory(e.target.value)}>{categories.map(c=><option key={c}>{c}</option>)}</select></label>
         <label><span>Area</span><select value={area} onChange={e=>setArea(e.target.value)}>{areas.map(a=><option key={a}>{a}</option>)}</select></label>
         <label><span>Date</span><input type="date" value={date} onChange={e=>setDate(e.target.value)}/></label>
-        <label><span>Age</span><select value={age} onChange={e=>setAge(e.target.value)}><option value="any">Any</option><option value="16">16+</option><option value="18">18+</option></select></label>
+        <label><span>Age</span><select value={age} onChange={e=>setAge(e.target.value)}><option value="under18">Hide 18+</option><option value="16">Confirmed 16+ only</option><option value="any">I&apos;m 18+: show all</option></select></label>
       </div>
       <button className={`free-toggle ${freeOnly?"selected":""}`} onClick={()=>setFreeOnly(!freeOnly)}><span className="checkbox">{freeOnly?<Check size={13}/>:null}</span> Free events only</button>
-      <button className="clear-filters" onClick={()=>{setQuery("");setCategory("All");setArea("All areas");setDate("");setAge("any");setFreeOnly(false)}}>Clear filters</button>
+      <button className="clear-filters" onClick={()=>{setQuery("");setCategory("All");setArea("All areas");setDate("");setAge("under18");setFreeOnly(false)}}>Clear filters</button>
     </section>
     <section className="events-section">
       <div className="section-heading"><div><div className="eyebrow">{tab==="popular"?"THE CROWD HAS SPOKEN":tab==="saved"?"YOUR SHORTLIST":"OUT THERE, LONDON"}</div><h2>{tab==="popular"?"Popular right now":tab==="saved"?"Saved events":"Coming up"}</h2></div><span className="result-count">{visible.length} EVENTS</span></div>

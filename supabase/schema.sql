@@ -52,6 +52,8 @@ alter table public.event_votes enable row level security;
 -- No direct public table access. App reads only the safe view.
 revoke all on public.events from anon, authenticated;
 revoke all on public.event_votes from anon, authenticated;
+-- Supabase grants write access on new views by default, so remove it first.
+revoke all on public.event_public from anon, authenticated;
 grant select on public.event_public to anon, authenticated;
 
 -- The service role key is server-only and bypasses RLS. Never expose it to browser code.
