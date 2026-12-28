@@ -1,0 +1,81 @@
+import { NextResponse } from "next/server";
+import { adminDb } from "@/lib/server";
+
+export const maxDuration = 60;
+
+function classify(e: any) {
+  const segment = e?.classifications?.[0]?.segment?.name || "";
+  const genre = e?.classifications?.[0]?.genre?.name || "";
+  const text = `${segment} ${genre}`.toLowerCase();
+  if (text.includes("music")) return "Music";
+  if (text.includes("arts") || text.includes("theatre")) return "Arts & Theatre";
+  if (text.includes("sport")) return "Sports";
+  if (text.includes("comedy")) return "Comedy";
+  return "Other";
+}
+function areaFor(name: string) {
+  const s = name.toLowerCase();
+  if (/westminster|soho|covent|camden|holborn|shoreditch|city of london|southwark|waterloo|lambeth/.test(s)) return "Central London";
+  if (/islington|haringey| barnet|tottenham|finsbury/.test(s)) return "North London";
+  if (/brixton|peckham|croydon|wimbledon|greenwich|lewisham/.test(s)) return "South London";
+  if (/hackney|stratford|bow|bethnal|newham|walthamstow/.test(s)) return "East London";
+  if (/hammersmith|fulham|chelsea|kensington|ealing|shepherd/.test(s)) return "West London";
+  return "Greater London";
+}
+export async function GET(request: Request) {
+  const auth = request.headers.get("authorization");
+  if (!process.env.CRON_SECRET || auth !== `Bearer ${process.env.CRON_SECRET}`) return NextResponse.json({ error: "Unauthorised" }, { status: 401 });
+  const apiKey = process.env.TICKETMASTER_API_KEY;
+  if (!apiKey) return NextResponse.json({ error: "Ticketmaster API key is not configured" }, { status: 500 });
+  try {
+    const lat = process.env.LONDON_LAT || "51.5072", lon = process.env.LONDON_LON || "-0.1276";
+    const url = new URL("https://app.ticketmaster.com/discovery/v2/events.json");
+    url.search = new URLSearchParams({ apikey: apiKey, latlong: `${lat},${lon}`, radius: "35", unit: "km", countryCode: "GB", size: "200", sort: "date,asc", includeTBA: "yes", includeTBD: "yes" }).toString();
+    const response = await fetch(url, { cache: "no-store" });
+    if (!response.ok) throw new Error(`Ticketmaster returned ${response.status}`);
+    const json = await response.json();
+    const items = json?._embedded?.events || [];
+    const now = new Date().toISOString();
+    const db = adminDb();
+    let imported = 0;
+    for (const e of items) {
+      const venue = e?._embedded?.venues?.[0];
+      const localDate = e?.dates?.start?.dateTime || (e?.dates?.start?.localDate ? `${e.dates.start.localDate}T${e.dates.start.localTime || "20:00:00"}` : null);
+      if (!localDate) continue;
+      const cancelled = e?.dates?.status?.code === "cancelled";
+      const eventDate = new Date(localDate);
+      if (Number.isNaN(eventDate.getTime())) continue;
+      if (cancelled) {
+        await db.from("events").update({ status: "cancelled", is_visible: false, updated_at: new Date().toISOString() })
+          .eq("source", "ticketmaster").eq("external_id", e.id);
+        continue;
+      }
+      if (eventDate.toISOString() < now) continue;
+      const price = e?.priceRanges?.[0];
+      // Only trust an explicit numeric minimum-age field. legalAgeEnforced is
+      // a flag, not an age, so it must never be interpreted as "18+".
+      const ageCandidate = e?.ageRestrictions?.minimumAge ?? e?.ageRestrictions?.ageLimit;
+      const rawAge = Number.isInteger(Number(ageCandidate)) && ageCandidate !== null && ageCandidate !== undefined
+        ? Number(ageCandidate) : null;
+      const area = areaFor([venue?.name, venue?.city?.name, venue?.address?.line1].filter(Boolean).join(" "));
+      const row = {
+        source: "ticketmaster", external_id: e.id, name: e.name,
+        description: e.info || e.pleaseNote || null, start_at: new Date(localDate).toISOString(),
+        venue: venue?.name || null, area, category: classify(e),
+        price_min: price?.min ?? null, price_max: price?.max ?? null,
+        currency: price?.currency || "GBP", is_free: price?.min === 0 && price?.max === 0,
+        age_min: rawAge, age_label: rawAge ? `${rawAge}+` : "Check with organiser",
+        ticket_url: e.url || null, image_url: e.images?.find((i: any) => i.ratio === "16_9")?.url || e.images?.[0]?.url || null,
+        status: "active", is_visible: true, updated_at: new Date().toISOString()
+      };
+      const { error } = await db.from("events").upsert(row, { onConflict: "source,external_id" });
+      if (!error) imported++;
+    }
+    // Past events are hidden on every run. Cancelled records are hidden by status.
+    await db.from("events").update({ is_visible: false, status: "past" }).lt("start_at", now);
+    await db.from("events").update({ is_visible: false }).eq("status", "cancelled");
+    return NextResponse.json({ ok: true, received: items.length, imported, hiddenPast: true });
+  } catch (error) {
+    return NextResponse.json({ error: error instanceof Error ? error.message : "Import failed" }, { status: 500 });
+  }
+}

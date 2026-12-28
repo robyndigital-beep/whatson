@@ -1,0 +1,57 @@
+-- Run this whole file in Supabase Dashboard > SQL Editor.
+create extension if not exists pgcrypto;
+
+create table if not exists public.events (
+  id uuid primary key default gen_random_uuid(),
+  source text not null default 'admin',
+  external_id text,
+  name text not null,
+  description text,
+  start_at timestamptz not null,
+  venue text,
+  area text,
+  category text,
+  price_min numeric,
+  price_max numeric,
+  currency text default 'GBP',
+  is_free boolean not null default false,
+  age_min integer,
+  age_label text not null default 'Check with organiser',
+  ticket_url text,
+  image_url text,
+  status text not null default 'active',
+  is_visible boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint events_age_min_check check (age_min is null or age_min >= 0)
+);
+create unique index if not exists events_source_external_id_unique
+  on public.events(source, external_id) where external_id is not null;
+
+create table if not exists public.event_votes (
+  id uuid primary key default gen_random_uuid(),
+  event_id uuid not null references public.events(id) on delete cascade,
+  device_hash text not null,
+  created_at timestamptz not null default now(),
+  unique(event_id, device_hash)
+);
+create index if not exists event_votes_event_id_idx on public.event_votes(event_id);
+
+-- Public read-only projection: never exposes device hashes.
+create or replace view public.event_public as
+select e.id,e.name,e.description,e.start_at,e.venue,e.area,e.category,
+       e.price_min,e.price_max,e.currency,e.is_free,e.age_min,e.age_label,
+       e.ticket_url,e.image_url,
+       (select count(*)::integer from public.event_votes v where v.event_id=e.id) as going_count
+from public.events e
+where e.is_visible=true and e.status='active' and e.start_at > now();
+
+alter table public.events enable row level security;
+alter table public.event_votes enable row level security;
+
+-- No direct public table access. App reads only the safe view.
+revoke all on public.events from anon, authenticated;
+revoke all on public.event_votes from anon, authenticated;
+grant select on public.event_public to anon, authenticated;
+
+-- The service role key is server-only and bypasses RLS. Never expose it to browser code.
