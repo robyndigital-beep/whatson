@@ -4,12 +4,12 @@ import { areaFromText, safeUrl, USER_AGENT } from "@/lib/web-events";
 
 const TYPES: Record<string, string> = { nightclub: "Nightclub", bar: "Bar", pub: "Pub" };
 const SPORTS = ["stadium", "sports_centre", "ice_rink", "bowling_alley"];
-const QUERY = `[out:json][timeout:90];
+// Small searches are far less likely to time out than one for everything.
+const FILTERS = ['["amenity"="pub"]', '["amenity"="bar"]', '["amenity"="nightclub"]',
+  `["leisure"~"^(${SPORTS.join("|")})$"]["access"!~"^(private|no)$"]`];
+const query = (filter: string) => `[out:json][timeout:90];
 area["ISO3166-2"="GB-LND"]->.london;
-(
-  nwr["amenity"~"^(bar|pub|nightclub)$"]["name"](area.london);
-  nwr["leisure"~"^(${SPORTS.join("|")})$"]["name"]["access"!~"^(private|no)$"](area.london);
-);
+nwr${filter}["name"](area.london);
 out tags center;`;
 
 function areaFromPoint(lat: number, lon: number): string {
@@ -58,14 +58,14 @@ export function toVenues(elements: any[], now = new Date()) {
 // Public copies of the same service; the next is tried if one is busy or unreachable.
 const SERVERS = ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter", "https://overpass.kumi.systems/api/interpreter"];
 
-async function findPlaces() {
+async function findPlaces(filter: string) {
   const problems: string[] = [];
   for (const server of SERVERS) {
     try {
       const response = await fetch(server, {
         method: "POST", cache: "no-store", signal: AbortSignal.timeout(100000),
         headers: { "User-Agent": USER_AGENT, "Content-Type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({ data: QUERY }),
+        body: new URLSearchParams({ data: query(filter) }),
       });
       if (!response.ok) throw new Error(`answered ${response.status}`);
       const answer = await response.json();
@@ -82,7 +82,14 @@ async function findPlaces() {
 }
 
 export async function importPlaces() {
-  const rows = await findPlaces();
+  const rows: ReturnType<typeof toVenues> = [];
+  const failures: string[] = [];
+  for (const filter of FILTERS) {
+    // Whatever can be read is saved; the rest is tried again on the next run.
+    try { rows.push(...await findPlaces(filter)); } catch (error) { failures.push(error instanceof Error ? error.message : String(error)); }
+  }
+  if (failures.length) console.warn(`${failures.length} of ${FILTERS.length} searches failed. ${failures[0]}`);
+  if (!rows.length) throw new Error(failures[0] ?? "OpenStreetMap returned no places");
   const db = adminDb();
   for (let start = 0; start < rows.length; start += 500) {
     // is_visible is left out so that hidden places stay hidden.
