@@ -55,16 +55,33 @@ export function toVenues(elements: any[], now = new Date()) {
   });
 }
 
+// Public copies of the same service; the next is tried if one is busy or unreachable.
+const SERVERS = ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter", "https://overpass.kumi.systems/api/interpreter"];
+
+async function findPlaces() {
+  const problems: string[] = [];
+  for (const server of SERVERS) {
+    try {
+      const response = await fetch(server, {
+        method: "POST", cache: "no-store", signal: AbortSignal.timeout(50000),
+        headers: { "User-Agent": USER_AGENT, "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ data: QUERY }),
+      });
+      if (!response.ok) throw new Error(`answered ${response.status}`);
+      const answer = await response.json();
+      const rows = toVenues(answer.elements ?? []);
+      if (rows.length) return rows;
+      throw new Error(`returned no places. ${answer.remark ?? ""}`.trim());
+    } catch (error) {
+      const cause = error instanceof Error ? (error.cause as { code?: string } | undefined)?.code ?? error.message : String(error);
+      problems.push(`${new URL(server).hostname}: ${cause}`);
+    }
+  }
+  throw new Error(`OpenStreetMap could not be read (${problems.join("; ")})`);
+}
+
 export async function importPlaces() {
-  const response = await fetch("https://overpass-api.de/api/interpreter", {
-    method: "POST", cache: "no-store", signal: AbortSignal.timeout(50000),
-    headers: { "User-Agent": USER_AGENT, "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ data: QUERY }),
-  });
-  if (!response.ok) throw new Error(`OpenStreetMap service answered ${response.status}. Try again later.`);
-  const answer = await response.json();
-  const rows = toVenues(answer.elements ?? []);
-  if (!rows.length) throw new Error(`OpenStreetMap returned no places. ${answer.remark ?? ""}`.trim());
+  const rows = await findPlaces();
   const db = adminDb();
   for (let start = 0; start < rows.length; start += 500) {
     // is_visible is left out so that hidden places stay hidden.
