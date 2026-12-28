@@ -161,11 +161,11 @@ async function readSource(source: Source): Promise<number> {
   return rows.length;
 }
 
-export async function importWebEvents() {
+export async function importWebEvents(budgetMs = 25000) {
   const db = adminDb();
   // Least recently read first, so a long list is worked through over several runs.
   const { data: sources, error } = await db.from("event_sources").select("id,url,category,age_min")
-    .eq("enabled", true).order("last_run_at", { ascending: true, nullsFirst: true }).limit(600);
+    .eq("enabled", true).order("last_run_at", { ascending: true, nullsFirst: true }).limit(1000);
   if (error) throw new Error(error.message);
   // Different sites are read side by side; pages on the same site take turns.
   const sites = new Map<string, Source[]>();
@@ -179,7 +179,7 @@ export async function importWebEvents() {
   async function worker() {
     for (let site = queue.shift(); site; site = queue.shift()) {
       for (const source of site) {
-        if (Date.now() - started > 25000) return;
+        if (Date.now() - started > budgetMs) return;
         let result: string;
         try {
           const count = await readSource(source);
