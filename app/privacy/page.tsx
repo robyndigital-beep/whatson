@@ -11,6 +11,8 @@ export default function Privacy() {
     <p>We store a scrambled version of your random ID and of your internet (IP) address against that event. This stops the same person or connection adding lots of votes. Undoing your vote deletes that record.</p>
     <h2>Services we use</h2>
     <p>Netlify hosts the site, Supabase stores the events and votes, and Google Fonts supplies the headline font. Like most web services, they receive your IP address when your browser or the site contacts them.</p>
+    <h2>Contact</h2>
+    <p>Questions, corrections or removal requests: <a className="back" href="mailto:robevans1276k@gmail.com">robevans1276k@gmail.com</a></p>
     <h2>Other websites</h2>
     <p>Ticket and venue links take you to other sites, which have their own privacy rules.</p>
   </main>;
