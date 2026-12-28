@@ -4,7 +4,7 @@ import { areaFromText, safeUrl, USER_AGENT } from "@/lib/web-events";
 
 const TYPES: Record<string, string> = { nightclub: "Nightclub", bar: "Bar", pub: "Pub" };
 const SPORTS = ["stadium", "sports_centre", "ice_rink", "bowling_alley"];
-const QUERY = `[out:json][timeout:40];
+const QUERY = `[out:json][timeout:90];
 area["ISO3166-2"="GB-LND"]->.london;
 (
   nwr["amenity"~"^(bar|pub|nightclub)$"]["name"](area.london);
@@ -63,14 +63,15 @@ async function findPlaces() {
   for (const server of SERVERS) {
     try {
       const response = await fetch(server, {
-        method: "POST", cache: "no-store", signal: AbortSignal.timeout(50000),
+        method: "POST", cache: "no-store", signal: AbortSignal.timeout(100000),
         headers: { "User-Agent": USER_AGENT, "Content-Type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams({ data: QUERY }),
       });
       if (!response.ok) throw new Error(`answered ${response.status}`);
       const answer = await response.json();
       const rows = toVenues(answer.elements ?? []);
-      if (rows.length) return rows;
+      // A "remark" means the server stopped early, so ask the next one for the full list.
+      if (rows.length && !answer.remark) return rows;
       throw new Error(`returned no places. ${answer.remark ?? ""}`.trim());
     } catch (error) {
       const cause = error instanceof Error ? (error.cause as { code?: string } | undefined)?.code ?? error.message : String(error);

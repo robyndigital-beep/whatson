@@ -101,3 +101,27 @@ footer a{color:inherit}footer a:first-of-type{margin-left:auto}footer small{widt
 .you{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
 .you span,.you button{border:0;border-radius:99px;background:var(--muted-bg);color:var(--fg);padding:8px 13px;font-size:13px;font-weight:600}
 .note{background:#fff5c2;color:#15101f;border-radius:12px;padding:11px 13px;font-size:13px;margin-bottom:14px}
+
+.play{display:flex;gap:8px;margin-top:12px}
+.play button{flex:1;min-height:50px;border:0;border-radius:99px;font-weight:800;font-size:15px;display:flex;align-items:center;justify-content:center;gap:8px;background:var(--fg);color:var(--bg)}
+.play button+button{background:#ffd60a;color:#15101f}.play button:disabled{opacity:.4}
+.countdown{background:var(--primary);color:var(--on-primary);border-radius:99px;padding:0 9px;font-weight:700}
+.pick{position:fixed;inset:0;z-index:20;background:var(--bg);overflow:auto}
+.pick-inner{max-width:440px;margin:0 auto;padding:20px;display:flex;flex-direction:column;gap:14px}
+.pick-top{display:flex;justify-content:space-between;align-items:center;font:800 24px var(--display)}
+.pick-hint{color:var(--muted);margin:0;font-size:14px}
+.pick-card{position:relative;touch-action:pan-y;cursor:grab;user-select:none;animation:pop .25s ease-out}
+.pick-stamp{position:absolute;z-index:1;top:-10px;left:50%;margin-left:-40px;width:80px;text-align:center;border-radius:10px;padding:5px;font-weight:800;color:#15101f}
+.pick-stamp.yes{background:#b8ec3a}.pick-stamp.no{background:#ff4d94}
+.pick-actions{display:flex;gap:10px}.pick-actions button{flex:1;min-height:54px;border:0;border-radius:99px;background:var(--muted-bg);color:var(--fg);font-weight:800;display:flex;align-items:center;justify-content:center;gap:8px}
+.pick-actions button.save{background:var(--primary);color:var(--on-primary)}
+.event-card{transition:transform .15s}.event-card:hover{transform:translateY(-2px)}
+.event-card.spot{outline:4px solid #ffd60a;animation:wiggle .7s ease}
+button:active{transform:scale(.95)}
+.save-btn.saved,.going-btn.is-going{animation:pop .35s ease}
+.confetti{position:fixed;inset:0;z-index:30;pointer-events:none;overflow:hidden}
+.confetti i{position:absolute;top:-12px;width:9px;height:14px;border-radius:2px;animation:fall 1.3s ease-in forwards}
+@keyframes pop{0%{transform:scale(.9)}60%{transform:scale(1.06)}100%{transform:scale(1)}}
+@keyframes wiggle{25%{transform:rotate(-1.5deg)}50%{transform:rotate(1.5deg)}75%{transform:rotate(-1deg)}}
+@keyframes fall{to{transform:translateY(105vh) rotate(540deg);opacity:.3}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.confetti{display:none}}

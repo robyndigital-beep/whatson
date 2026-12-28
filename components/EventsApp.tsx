@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Bookmark, CalendarPlus, Check, Compass, Flame, MapPin, Moon, Search, Share2, Sun, Ticket, X } from "lucide-react";
+import { Bookmark, CalendarPlus, Check, Compass, Dices, Layers, Flame, MapPin, Moon, Search, Share2, Sun, Ticket, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import Places from "@/components/Places";
+import QuickPick from "@/components/QuickPick";
 import Welcome from "@/components/Welcome";
 import { AGE_LABELS, isAdult, loadProfile, saveProfile, tailor, type Profile } from "@/lib/profile";
 import { calendarFile } from "@/lib/calendar";
@@ -38,6 +39,13 @@ function dateLabel(value: string) {
 function showingOn(event: EventItem) {
   return new Date(event.start_at).getTime() < Date.now() ? new Date().toISOString() : event.start_at;
 }
+function countdown(event: EventItem) {
+  const days = Math.round((Date.parse(londonDay(event.start_at)) - Date.parse(londonDay(Date.now()))) / 86_400_000);
+  if (days < 0) return "On now";
+  if (days === 0) return "Today";
+  if (days === 1) return "Tomorrow";
+  return days <= 30 ? `In ${days} days` : null;
+}
 function dayHeading(value: string) {
   const day = londonDay(value);
   if (day === londonDay(Date.now())) return "Today";
@@ -68,9 +76,12 @@ export default function EventsApp() {
   // undefined until the browser has been checked; null means the quiz has not been taken.
   const [profile, setProfile] = useState<Profile | null | undefined>(undefined);
   const [editing, setEditing] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const [spot, setSpot] = useState("");
+  const [party, setParty] = useState(0);
 
-  async function load() {
-    setLoading(true);
+  async function load(quietly = false) {
+    if (!quietly) setLoading(true);
     if (!supabase) {
       setEvents([]);
       setLoading(false);
@@ -117,7 +128,8 @@ export default function EventsApp() {
     });
     if (response.ok) {
       const next = wasGoing ? going.filter(x => x !== id) : [...going, id];
-      setGoing(next); localStorage.setItem("wo_going", JSON.stringify(next)); load();
+      setGoing(next); localStorage.setItem("wo_going", JSON.stringify(next)); load(true);
+      if (!wasGoing) { setParty(n => n + 1); setTimeout(() => setParty(0), 1600); }
     }
   }
   function addToCalendar(event: EventItem) {
@@ -176,13 +188,22 @@ export default function EventsApp() {
   }
   const clear = () => { setQuery(""); setCategory("All"); setArea("All areas"); setDate(""); setWhen("all"); setAge(profile && isAdult(profile) ? "any" : "under18"); setFreeOnly(false); };
 
+  function surprise() {
+    const others = visible.length > 1 ? visible.filter(e => e.id !== spot) : visible;
+    const chosen = others[Math.floor(Math.random() * others.length)];
+    if (!chosen) return;
+    setSpot(chosen.id);
+    setTimeout(() => document.getElementById(`event-${chosen.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 50);
+  }
+
   function card(event: EventItem) {
     const style = categoryStyle(event.category);
     const d = dateLabel(showingOn(event));
     const startTime = dateLabel(event.start_at).time;
     const until = event.end_at && londonDay(event.end_at) !== londonDay(event.start_at) ? dateLabel(event.end_at) : null;
     const isSaved = saved.includes(event.id), isGoing = going.includes(event.id);
-    return <article className="event-card" key={event.id}>
+    const soon = countdown(event);
+    return <article className={`event-card ${spot === event.id ? "spot" : ""}`} id={`event-${event.id}`} key={event.id}>
       {event.image_url && <div className="event-image" style={{ backgroundImage: `url("${event.image_url}")` }}/>}
       <div className="stub-row">
         <div className="stub" style={{ background: style.color, color: style.ink }}><span>{d.weekday}</span><b>{d.day}</b><span>{d.month}</span></div>
@@ -191,6 +212,7 @@ export default function EventsApp() {
           <div className="event-meta">{event.venue || "Venue TBC"}{event.area ? ` · ${event.area}` : ""}</div>
           <div className="event-facts">
             {money(event) === "Free" ? <span className="free">Free</span> : <b>{money(event)}</b>}
+            {soon && <span className="countdown">{soon}</span>}
             <time>{startTime}</time>
             {until && <span>Until {until.day} {until.month}</span>}
             <span>{event.age_min == null ? "Check age with organiser" : `Ages ${event.age_min}+`}</span>
@@ -255,6 +277,10 @@ export default function EventsApp() {
       </div>
     </section>
     <section className="events-section">
+      {tab !== "saved" && <div className="play">
+        <button disabled={!visible.length} onClick={surprise}><Dices size={19}/> Surprise me</button>
+        <button disabled={!visible.length} onClick={()=>setPicking(true)}><Layers size={19}/> Quick pick</button>
+      </div>}
       {tab !== "home" && <div className="section-heading"><h2>{tab==="popular"?"Popular right now":"Saved events"}</h2><span className="result-count">{visible.length} events</span></div>}
       {loading ? <div aria-label="Loading events"><div className="skeleton"/><div className="skeleton"/><div className="skeleton"/></div>
         : visible.length===0 ? <div className="empty"><b>Nothing matches that yet</b><span>Try another day, type or area.</span><button className="ticket-btn" onClick={clear}>Show everything</button></div>
@@ -264,6 +290,8 @@ export default function EventsApp() {
           </div>)}
     </section>
     </>}
+    {picking && <QuickPick events={visible.filter(e => !saved.includes(e.id))} render={card} onSave={id => { setSaved(current => { const next = current.includes(id) ? current : [...current, id]; localStorage.setItem("wo_saved", JSON.stringify(next)); return next; }); }} onClose={()=>setPicking(false)}/>}
+    {party > 0 && <div className="confetti" aria-hidden="true">{Array.from({ length: 36 }, (_, i) => <i key={`${party}-${i}`} style={{ left: `${(i * 29) % 100}%`, animationDelay: `${(i % 9) * 0.06}s`, background: CATEGORY_STYLES[i % CATEGORY_STYLES.length].color }}/>)}</div>}
     <footer><b>What’s On?</b><span>Made for London. Made for you.</span><a href="/privacy">Privacy</a><a href="/admin">Admin</a><small>Age limits are supplied by organisers. Always check before booking.</small></footer>
   </main>;
 }
