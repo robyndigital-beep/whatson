@@ -89,7 +89,7 @@ export async function GET(request: Request) {
     }
     // The public view hides past and cancelled events by status and date.
     // is_visible is left alone so that an admin's Hide choice survives imports.
-    await db.from("events").update({ status: "past" }).lt("start_at", now);
+    await db.from("events").update({ status: "past" }).or(`end_at.lt.${now},and(end_at.is.null,start_at.lt.${now})`);
     return NextResponse.json({ ok: true, received: items.length, imported: all.length, hiddenPast: true });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Import failed" }, { status: 500 });

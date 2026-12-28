@@ -8,6 +8,7 @@ create table if not exists public.events (
   name text not null,
   description text,
   start_at timestamptz not null,
+  end_at timestamptz,
   venue text,
   area text,
   category text,
@@ -38,14 +39,17 @@ create table if not exists public.event_votes (
 alter table public.event_votes add column if not exists ip_hash text;
 create index if not exists event_votes_event_id_idx on public.event_votes(event_id);
 
+alter table public.events add column if not exists end_at timestamptz;
+
 -- Public read-only projection: never exposes device hashes.
 create or replace view public.event_public as
 select e.id,e.name,e.description,e.start_at,e.venue,e.area,e.category,
        e.price_min,e.price_max,e.currency,e.is_free,e.age_min,e.age_label,
        e.ticket_url,e.image_url,
-       (select count(*)::integer from public.event_votes v where v.event_id=e.id) as going_count
+       (select count(*)::integer from public.event_votes v where v.event_id=e.id) as going_count,
+       e.end_at
 from public.events e
-where e.is_visible=true and e.status='active' and e.start_at > now();
+where e.is_visible=true and e.status='active' and coalesce(e.end_at, e.start_at) > now();
 
 alter table public.events enable row level security;
 alter table public.event_votes enable row level security;

@@ -7,7 +7,7 @@ export async function POST(request: Request) {
     const body = await request.json();
     if (!body.name || !body.start_at) return NextResponse.json({ error: "Name and date are required" }, { status: 400 });
     const payload = {
-      name: String(body.name).slice(0, 200), start_at: body.start_at,
+      name: String(body.name).slice(0, 200), start_at: body.start_at, end_at: body.end_at || null,
       area: body.area || null, venue: body.venue || null, category: body.category || "Other",
       description: body.description || null, price_min: body.price_min === "" ? null : body.price_min,
       price_max: body.price_max === "" ? null : body.price_max, currency: "GBP",

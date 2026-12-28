@@ -71,7 +71,11 @@ export function parseEvents(html: string, source: Source, now = new Date()) {
   for (const e of found) {
     const name = text(e.name, 200);
     const start = londonDate(e.startDate);
-    if (!name || !start || start < now) continue;
+    // A date with no time means the event runs until the end of that day.
+    const last = typeof e.endDate === "string" && e.endDate.length === 10 ? `${e.endDate}T23:59:00` : e.endDate;
+    const finish = londonDate(last);
+    const end = start && finish && finish > start ? finish : null;
+    if (!name || !start || (end ?? start) < now) continue;
     const place = ([] as any[]).concat(e.location ?? [])[0];
     const address = typeof place?.address === "string" ? place.address
       : [place?.address?.streetAddress, place?.address?.addressLocality, place?.address?.postalCode].filter(Boolean).join(", ");
@@ -87,7 +91,7 @@ export function parseEvents(html: string, source: Source, now = new Date()) {
     const link = safeUrl(e.url, source.url) ?? source.url;
     const id = createHash("sha256").update(`${link}|${name}|${start.toISOString()}`).digest("hex").slice(0, 32);
     rows.set(id, {
-      source: "web", external_id: id, name, description, start_at: start.toISOString(),
+      source: "web", external_id: id, name, description, start_at: start.toISOString(), end_at: end?.toISOString() ?? null,
       venue: text(place?.name, 200), area: areaFromText(`${place?.name ?? ""} ${address}`),
       category: source.category && CATEGORIES.includes(source.category) ? source.category : "Other",
       price_min: prices.length ? Math.min(...prices) : null, price_max: prices.length ? Math.max(...prices) : null,
@@ -193,6 +197,7 @@ export async function importWebEvents(budgetMs = 25000) {
     }
   }
   await Promise.all(Array.from({ length: 15 }, worker));
-  await db.from("events").update({ status: "past" }).lt("start_at", new Date().toISOString());
+  const now = new Date().toISOString();
+  await db.from("events").update({ status: "past" }).or(`end_at.lt.${now},and(end_at.is.null,start_at.lt.${now})`);
   return results;
 }

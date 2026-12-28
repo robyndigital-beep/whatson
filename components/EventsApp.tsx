@@ -7,7 +7,7 @@ import Places from "@/components/Places";
 import { CATEGORY_STYLES, categoryStyle } from "@/lib/categories";
 
 type EventItem = {
-  id: string; name: string; description: string | null; start_at: string;
+  id: string; name: string; description: string | null; start_at: string; end_at?: string | null;
   area: string | null; venue: string | null; price_min: number | null;
   price_max: number | null; currency: string | null; age_min: number | null;
   age_label: string | null; ticket_url: string | null; category: string | null;
@@ -30,6 +30,10 @@ function londonDay(value: string | number | Date) {
 function dateLabel(value: string) {
   const part = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", ...options }).format(new Date(value));
   return { weekday: part({ weekday: "short" }), day: part({ day: "numeric" }), month: part({ month: "short" }), time: part({ hour: "2-digit", minute: "2-digit" }) };
+}
+/** The day to list an event under: today if it has already started and is still on. */
+function showingOn(event: EventItem) {
+  return new Date(event.start_at).getTime() < Date.now() ? new Date().toISOString() : event.start_at;
 }
 function dayHeading(value: string) {
   const day = londonDay(value);
@@ -111,9 +115,10 @@ export default function EventsApp() {
     if (query && !haystack.includes(query.toLowerCase())) return false;
     if (category !== "All" && e.category !== category) return false;
     if (area !== "All areas" && e.area !== area) return false;
-    if (date && londonDay(e.start_at) !== date) return false;
-    if (when === "today" && londonDay(e.start_at) !== londonDay(Date.now())) return false;
-    if (when === "week" && londonDay(e.start_at) > londonDay(Date.now() + 6 * 86_400_000)) return false;
+    const first = londonDay(e.start_at), last = londonDay(e.end_at || e.start_at);
+    if (date && (date < first || date > last)) return false;
+    if (when === "today" && (first > londonDay(Date.now()) || last < londonDay(Date.now()))) return false;
+    if (when === "week" && first > londonDay(Date.now() + 6 * 86_400_000)) return false;
     if (freeOnly && !e.is_free) return false;
     // Unknown age limits are excluded from age-specific views: never imply
     // that an event is suitable for under-18s when the organiser has not said.
@@ -122,12 +127,12 @@ export default function EventsApp() {
     if (age === "16" && (e.age_min == null || e.age_min > 16)) return false;
     return true;
   }).filter(e => tab !== "saved" || saved.includes(e.id))
-    .sort((a,b) => tab === "popular" ? b.going_count - a.going_count : new Date(a.start_at).getTime() - new Date(b.start_at).getTime()), [events, query, category, area, date, when, freeOnly, age, tab, saved]);
+    .sort((a,b) => tab === "popular" ? b.going_count - a.going_count : new Date(showingOn(a)).getTime() - new Date(showingOn(b)).getTime()), [events, query, category, area, date, when, freeOnly, age, tab, saved]);
 
   // Popular and Saved keep one list; Discover is split into days.
   const groups: { heading: string | null; events: EventItem[] }[] = [];
   for (const event of visible) {
-    const heading = tab === "home" ? dayHeading(event.start_at) : null;
+    const heading = tab === "home" ? dayHeading(showingOn(event)) : null;
     const last = groups[groups.length - 1];
     if (last && last.heading === heading) last.events.push(event);
     else groups.push({ heading, events: [event] });
@@ -136,7 +141,9 @@ export default function EventsApp() {
 
   function card(event: EventItem) {
     const style = categoryStyle(event.category);
-    const d = dateLabel(event.start_at);
+    const d = dateLabel(showingOn(event));
+    const startTime = dateLabel(event.start_at).time;
+    const until = event.end_at && londonDay(event.end_at) !== londonDay(event.start_at) ? dateLabel(event.end_at) : null;
     const isSaved = saved.includes(event.id), isGoing = going.includes(event.id);
     return <article className="event-card" key={event.id}>
       {event.image_url && <div className="event-image" style={{ backgroundImage: `url("${event.image_url}")` }}/>}
@@ -147,7 +154,8 @@ export default function EventsApp() {
           <div className="event-meta">{event.venue || "Venue TBC"}{event.area ? ` · ${event.area}` : ""}</div>
           <div className="event-facts">
             {money(event) === "Free" ? <span className="free">Free</span> : <b>{money(event)}</b>}
-            <time>{d.time}</time>
+            <time>{startTime}</time>
+            {until && <span>Until {until.day} {until.month}</span>}
             <span>{event.age_min == null ? "Check age with organiser" : `Ages ${event.age_min}+`}</span>
           </div>
         </div>
