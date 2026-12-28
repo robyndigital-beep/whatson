@@ -62,6 +62,18 @@ export function londonDate(value: unknown): Date | null {
 const text = (v: unknown, max: number) =>
   typeof v === "string" ? v.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim().slice(0, max) || null : null;
 
+const NAMED: Record<string, string> = { amp: "&", quot: '"', apos: "'", nbsp: " ", ndash: "–", mdash: "—", rsquo: "’", lsquo: "‘", hellip: "…", pound: "£" };
+
+/** Turns codes such as &#8211; back into the characters they stand for. */
+export const decode = (v: string) => v.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (all, code: string) => {
+  if (code[0] !== "#") return NAMED[code.toLowerCase()] ?? all;
+  const n = code[1].toLowerCase() === "x" ? parseInt(code.slice(2), 16) : Number(code.slice(1));
+  return n <= 0x10ffff ? String.fromCodePoint(n) : all;
+});
+
+/** A longer listing is a repeating night written as one event, so its date means little. */
+const MAX_DAYS = 60;
+
 export function parseEvents(html: string, source: Source, now = new Date()) {
   const found: any[] = [];
   for (const match of html.matchAll(/<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
@@ -76,6 +88,7 @@ export function parseEvents(html: string, source: Source, now = new Date()) {
     const finish = londonDate(last);
     const end = start && finish && finish > start ? finish : null;
     if (!name || !start || (end ?? start) < now) continue;
+    if (end && end.getTime() - start.getTime() > MAX_DAYS * 86400000) continue;
     const place = ([] as any[]).concat(e.location ?? [])[0];
     const address = typeof place?.address === "string" ? place.address
       : [place?.address?.streetAddress, place?.address?.addressLocality, place?.address?.postalCode].filter(Boolean).join(", ");
@@ -91,8 +104,8 @@ export function parseEvents(html: string, source: Source, now = new Date()) {
     const link = safeUrl(e.url, source.url) ?? source.url;
     const id = createHash("sha256").update(`${link}|${name}|${start.toISOString()}`).digest("hex").slice(0, 32);
     rows.set(id, {
-      source: "web", external_id: id, name, description, start_at: start.toISOString(), end_at: end?.toISOString() ?? null,
-      venue: text(place?.name, 200), area: areaFromText(`${place?.name ?? ""} ${address}`),
+      source: "web", external_id: id, name: decode(name), description: description && decode(description), start_at: start.toISOString(), end_at: end?.toISOString() ?? null,
+      venue: decode(text(place?.name, 200) ?? "") || null, area: areaFromText(`${place?.name ?? ""} ${address}`),
       category: source.category && CATEGORIES.includes(source.category) ? source.category : "Other",
       price_min: prices.length ? Math.min(...prices) : null, price_max: prices.length ? Math.max(...prices) : null,
       currency: text(offers[0]?.priceCurrency, 3) ?? "GBP",
