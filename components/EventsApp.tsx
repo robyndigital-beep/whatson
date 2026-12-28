@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Bookmark, CalendarDays, Check, ChevronDown, Compass, Flame, Moon, Search, Sun, Ticket, X } from "lucide-react";
+import { Bookmark, CalendarDays, Check, ChevronDown, Compass, Flame, MapPin, Moon, Search, Sun, Ticket, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import Places from "@/components/Places";
 
 type EventItem = {
   id: string; name: string; description: string | null; start_at: string;
@@ -34,7 +35,7 @@ function deviceId() {
 
 export default function EventsApp() {
   const [events, setEvents] = useState<EventItem[]>([]);
-  const [tab, setTab] = useState<"home" | "popular" | "saved">("home");
+  const [tab, setTab] = useState<"home" | "popular" | "saved" | "places">("home");
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("All");
   const [area, setArea] = useState("All areas");
@@ -123,7 +124,10 @@ export default function EventsApp() {
       <button className={tab==="home"?"active":""} onClick={()=>setTab("home")}><Compass size={17}/> Discover</button>
       <button className={tab==="popular"?"active":""} onClick={()=>setTab("popular")}><Flame size={17}/> Popular</button>
       <button className={tab==="saved"?"active":""} onClick={()=>setTab("saved")}><Bookmark size={17}/> Saved <span className="count">{saved.length}</span></button>
+      <button className={tab==="places"?"active":""} onClick={()=>setTab("places")}><MapPin size={17}/> Places</button>
     </nav>
+    {tab==="places" ? (age==="any" ? <Places/> :
+      <section className="events-section"><div className="empty"><b>Clubs, bars and pubs are for over-18s</b><button className="going-btn" style={{flex:"none",padding:"0 16px"}} onClick={()=>setAge("any")}>I’m 18 or over</button></div></section>) : <>
     <section className="filters">
       <div className="filter-row">
         <label><span>Category</span><select value={category} onChange={e=>setCategory(e.target.value)}>{categories.map(c=><option key={c}>{c}</option>)}</select></label>
@@ -155,6 +159,7 @@ export default function EventsApp() {
           </div>
         </article>)}</div>}
     </section>
+    </>}
     <footer><b>WHAT'S ON<span className="brand-dot">?</span></b><span>Made for London. Made for you.</span><a href="/admin">Admin</a><small>Age limits are supplied by organisers. Always check before booking.</small></footer>
   </main>;
 }
