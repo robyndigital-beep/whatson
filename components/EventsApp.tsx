@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import { Bookmark, CalendarPlus, Check, Compass, Flame, MapPin, Moon, Search, Share2, Sun, Ticket, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import Places from "@/components/Places";
+import Welcome from "@/components/Welcome";
+import { AGE_LABELS, isAdult, loadProfile, saveProfile, tailor, type Profile } from "@/lib/profile";
 import { calendarFile } from "@/lib/calendar";
 import { CATEGORY_STYLES, categoryStyle } from "@/lib/categories";
 
@@ -63,6 +65,9 @@ export default function EventsApp() {
   const [going, setGoing] = useState<string[]>([]);
   const [dark, setDark] = useState(false);
   const [loading, setLoading] = useState(true);
+  // undefined until the browser has been checked; null means the quiz has not been taken.
+  const [profile, setProfile] = useState<Profile | null | undefined>(undefined);
+  const [editing, setEditing] = useState(false);
 
   async function load() {
     setLoading(true);
@@ -87,8 +92,16 @@ export default function EventsApp() {
     setGoing(JSON.parse(localStorage.getItem("wo_going") || "[]"));
     const choice = localStorage.getItem("wo_dark");
     setDark(choice ? choice === "true" : window.matchMedia("(prefers-color-scheme: dark)").matches);
+    const known = loadProfile();
+    setProfile(known);
+    if (known && isAdult(known)) setAge("any");
     load();
   }, []);
+  function finishQuiz(next: Profile) {
+    saveProfile(next); setProfile(next); setEditing(false);
+    setAge(isAdult(next) ? "any" : "under18");
+    setCategory("All"); setArea("All areas"); setTab("home");
+  }
   function toggleSaved(id: string) {
     const next = saved.includes(id) ? saved.filter(x => x !== id) : [...saved, id];
     setSaved(next); localStorage.setItem("wo_saved", JSON.stringify(next));
@@ -145,15 +158,23 @@ export default function EventsApp() {
   }).filter(e => tab !== "saved" || saved.includes(e.id))
     .sort((a,b) => tab === "popular" ? b.going_count - a.going_count : new Date(showingOn(a)).getTime() - new Date(showingOn(b)).getTime()), [events, query, category, area, date, when, freeOnly, age, tab, saved]);
 
-  // Popular and Saved keep one list; Discover is split into days.
+  const under18 = profile?.ageGroup === "16-17";
+  const personal = tab === "home" && profile && !profile.skipped ? profile : null;
+  // Popular and Saved keep one list; Discover is split into days, or by what suits the visitor.
   const groups: { heading: string | null; events: EventItem[] }[] = [];
-  for (const event of visible) {
+  for (const event of personal ? [] : visible) {
     const heading = tab === "home" ? dayHeading(showingOn(event)) : null;
     const last = groups[groups.length - 1];
     if (last && last.heading === heading) last.events.push(event);
     else groups.push({ heading, events: [event] });
   }
-  const clear = () => { setQuery(""); setCategory("All"); setArea("All areas"); setDate(""); setWhen("all"); setAge("under18"); setFreeOnly(false); };
+  if (personal) {
+    const { picked, rest } = tailor(visible, personal);
+    const where = personal.area === "Anywhere" ? "" : ` in ${personal.area}`;
+    if (picked.length) groups.push({ heading: `Picked for you${where}`, events: picked });
+    if (rest.length) groups.push({ heading: picked.length ? "Elsewhere in London" : `Nothing${where || " picked"} yet. Here’s what’s on elsewhere`, events: rest });
+  }
+  const clear = () => { setQuery(""); setCategory("All"); setArea("All areas"); setDate(""); setWhen("all"); setAge(profile && isAdult(profile) ? "any" : "under18"); setFreeOnly(false); };
 
   function card(event: EventItem) {
     const style = categoryStyle(event.category);
@@ -186,16 +207,32 @@ export default function EventsApp() {
     </article>;
   }
 
+  if (profile === undefined) return <main className={dark ? "app dark" : "app"}/>;
+  if (profile === null || editing) return <main className={dark ? "app dark" : "app"}><Welcome initial={profile} onDone={finishQuiz}/></main>;
+  if (profile.ageGroup === "under16") return <main className={dark ? "app dark" : "app"}><div className="quiz">
+    <div className="brand">What’s On <span className="sticker">?</span></div>
+    <h1>This one’s for ages 16 and over</h1>
+    <p>Thanks for stopping by. Come back when you’re 16.</p>
+    <button className="clear-filters" onClick={()=>{saveProfile(null); setProfile(null);}}>I tapped the wrong answer</button>
+  </div></main>;
+
   return <main className={dark ? "app dark" : "app"}>
     <header className="topbar">
       <a className="brand" href="/" aria-label="What's On?">What’s On <span className="sticker">?</span></a>
       <button className="icon-btn" onClick={toggleDark} aria-label="Toggle dark mode">{dark ? <Sun size={20}/> : <Moon size={20}/>}</button>
     </header>
     <section className="hero">
-      <p>Things to do in London, ages 16–25.</p>
+      {profile.skipped ? <><p>Things to do in London, ages 16–25.</p><div className="you"><button onClick={()=>setEditing(true)}>Take the quick quiz</button></div></> : <>
+        <h1 className="greeting">Hi{profile.name ? ` ${profile.name}` : ""} 👋</h1>
+        <div className="you">
+          <span>📍 {profile.area}</span>{profile.ageGroup && <span>{AGE_LABELS[profile.ageGroup]}</span>}
+          <button onClick={()=>setEditing(true)}>✎ Change</button>
+        </div>
+        {under18 && <div className="note">18+ events, clubs, bars and pubs are hidden. Always check age rules before you go.</div>}
+      </>}
       <div className="searchbox"><Search size={20}/><input aria-label="Search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Gigs, football, Hackney…"/>{query && <button onClick={()=>setQuery("")} aria-label="Clear search"><X size={18}/></button>}</div>
       {tab !== "places" && <div className={`tiles ${category !== "All" ? "picked" : ""}`}>
-        {CATEGORY_STYLES.map(({ name, color, ink, Icon }) => <button key={name} className="tile" style={{ background: color, color: ink }} aria-pressed={category === name} onClick={()=>setCategory(category === name ? "All" : name)}><Icon size={22}/>{name}</button>)}
+        {CATEGORY_STYLES.filter(c => !(under18 && c.name === "Nightlife")).map(({ name, color, ink, Icon }) => <button key={name} className="tile" style={{ background: color, color: ink }} aria-pressed={category === name} onClick={()=>setCategory(category === name ? "All" : name)}><Icon size={22}/>{name}</button>)}
       </div>}
     </section>
     <nav className="tabs">
@@ -204,12 +241,12 @@ export default function EventsApp() {
       <button className={tab==="saved"?"active":""} onClick={()=>setTab("saved")}><Bookmark size={17}/> Saved <span className="count">{saved.length}</span></button>
       <button className={tab==="places"?"active":""} onClick={()=>setTab("places")}><MapPin size={17}/> Places</button>
     </nav>
-    {tab==="places" ? <Places adult={age==="any"} onAdult={()=>setAge("any")}/> : <>
+    {tab==="places" ? <Places adult={age==="any"} under18={under18} onAdult={()=>setAge("any")}/> : <>
     <section className="filters">
       <div className="filter-row">
         <label><span>Area</span><select value={area} onChange={e=>setArea(e.target.value)}>{areas.map(a=><option key={a}>{a}</option>)}</select></label>
         <label><span>Date</span><input type="date" value={date} onChange={e=>setDate(e.target.value)}/></label>
-        <label><span>Age</span><select value={age} onChange={e=>setAge(e.target.value)}><option value="under18">Hide 18+</option><option value="16">Confirmed 16+ only</option><option value="any">I&apos;m 18+: show all</option></select></label>
+        <label><span>Age</span><select value={age} onChange={e=>setAge(e.target.value)}><option value="under18">Hide 18+</option><option value="16">Confirmed 16+ only</option>{!under18 && <option value="any">I&apos;m 18+: show all</option>}</select></label>
       </div>
       <div className="when">
         {([["all","Coming up"],["today","Today"],["week","This week"]] as const).map(([value,label]) => <button key={value} className={`chip ${when===value?"on":""}`} aria-pressed={when===value} onClick={()=>setWhen(value)}>{label}</button>)}

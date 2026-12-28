@@ -6,7 +6,7 @@ export default function Privacy() {
     <h1>Privacy</h1>
     <p>You don&apos;t need an account, and we don&apos;t ask for your name, email or location.</p>
     <h2>Kept in your browser</h2>
-    <p>Your saved events, the events you marked as going, your light or dark choice and a random ID. Clearing your browser data removes them.</p>
+    <p>Your quiz answers (name, age group, area and interests), your saved events, the events you marked as going, your light or dark choice and a random ID. Clearing your browser data removes them.</p>
     <h2>When you tap “I&apos;m going”</h2>
     <p>We store a scrambled version of your random ID and of your internet (IP) address against that event. This stops the same person or connection adding lots of votes. Undoing your vote deletes that record.</p>
     <h2>Services we use</h2>

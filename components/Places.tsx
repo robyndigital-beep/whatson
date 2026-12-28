@@ -6,7 +6,7 @@ import { categoryStyle } from "@/lib/categories";
 type Venue = { id: string; name: string; venue_type: string; area: string | null; website_url: string | null; source_url: string; entry_age_policy: string };
 const PAGE = 30;
 
-export default function Places({ adult, onAdult }: { adult: boolean; onAdult: () => void }) {
+export default function Places({ adult, under18, onAdult }: { adult: boolean; under18: boolean; onAdult: () => void }) {
   const [venues, setVenues] = useState<Venue[]>([]);
   const [total, setTotal] = useState(0);
   const [type, setType] = useState("All");
@@ -61,7 +61,7 @@ export default function Places({ adult, onAdult }: { adult: boolean; onAdult: ()
               <div className="card-actions"><a className="ticket-btn" href={v.website_url || v.source_url} target="_blank" rel="noreferrer">{v.website_url ? "Website" : "Map listing"}</a></div>
             </article>;
           })}</div>}
-      {!adult && <p>Clubs, bars and pubs are for over-18s. <button className="clear-filters" onClick={onAdult}>I’m 18 or over</button></p>}
+      {!adult && !under18 && <p>Clubs, bars and pubs are for over-18s. <button className="clear-filters" onClick={onAdult}>I’m 18 or over</button></p>}
       {venues.length < total && <button className="clear-filters" onClick={() => setLimit(limit + PAGE)}>Show more</button>}
       <p><small>Some place data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>. Check opening times and entry rules before you go.</small></p>
     </section>
