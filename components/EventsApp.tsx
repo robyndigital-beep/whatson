@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Bookmark, CalendarDays, Check, ChevronDown, Compass, Flame, MapPin, Moon, Search, Sun, Ticket, X } from "lucide-react";
+import { Bookmark, Check, Compass, Flame, MapPin, Moon, Search, Sun, Ticket, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import Places from "@/components/Places";
+import { CATEGORY_STYLES, categoryStyle } from "@/lib/categories";
 
 type EventItem = {
   id: string; name: string; description: string | null; start_at: string;
@@ -13,7 +14,6 @@ type EventItem = {
   image_url: string | null; going_count: number; is_free: boolean;
 };
 
-const categories = ["All", "Music", "Arts & Theatre", "Sports", "Comedy", "Nightlife", "Community", "Other"];
 const areas = ["All areas", "Central London", "North London", "South London", "East London", "West London", "Greater London"];
 
 function money(event: EventItem) {
@@ -23,9 +23,20 @@ function money(event: EventItem) {
   if (event.price_max != null && event.price_max !== event.price_min) return `${fmt(event.price_min)}–${fmt(event.price_max)}`;
   return `From ${fmt(event.price_min)}`;
 }
+/** The calendar day in London, written YYYY-MM-DD. */
+function londonDay(value: string | number | Date) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" }).format(new Date(value));
+}
 function dateLabel(value: string) {
-  const d = new Date(value);
-  return { day: d.toLocaleDateString("en-GB", { weekday: "short" }), date: d.toLocaleDateString("en-GB", { day: "numeric", month: "short" }), time: d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) };
+  const part = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", ...options }).format(new Date(value));
+  return { weekday: part({ weekday: "short" }), day: part({ day: "numeric" }), month: part({ month: "short" }), time: part({ hour: "2-digit", minute: "2-digit" }) };
+}
+function dayHeading(value: string) {
+  const day = londonDay(value);
+  if (day === londonDay(Date.now())) return "Today";
+  if (day === londonDay(Date.now() + 86_400_000)) return "Tomorrow";
+  const d = dateLabel(value);
+  return `${d.weekday} ${d.day} ${d.month}`;
 }
 function deviceId() {
   let id = localStorage.getItem("wo_device");
@@ -40,11 +51,12 @@ export default function EventsApp() {
   const [category, setCategory] = useState("All");
   const [area, setArea] = useState("All areas");
   const [date, setDate] = useState("");
+  const [when, setWhen] = useState<"all" | "today" | "week">("all");
   const [freeOnly, setFreeOnly] = useState(false);
   const [age, setAge] = useState("under18");
   const [saved, setSaved] = useState<string[]>([]);
   const [going, setGoing] = useState<string[]>([]);
-  const [dark, setDark] = useState(true);
+  const [dark, setDark] = useState(false);
   const [loading, setLoading] = useState(true);
 
   async function load() {
@@ -68,7 +80,8 @@ export default function EventsApp() {
   useEffect(() => {
     setSaved(JSON.parse(localStorage.getItem("wo_saved") || "[]"));
     setGoing(JSON.parse(localStorage.getItem("wo_going") || "[]"));
-    setDark(localStorage.getItem("wo_dark") !== "false");
+    const choice = localStorage.getItem("wo_dark");
+    setDark(choice ? choice === "true" : window.matchMedia("(prefers-color-scheme: dark)").matches);
     load();
   }, []);
   function toggleSaved(id: string) {
@@ -98,7 +111,9 @@ export default function EventsApp() {
     if (query && !haystack.includes(query.toLowerCase())) return false;
     if (category !== "All" && e.category !== category) return false;
     if (area !== "All areas" && e.area !== area) return false;
-    if (date && !e.start_at.startsWith(date)) return false;
+    if (date && londonDay(e.start_at) !== date) return false;
+    if (when === "today" && londonDay(e.start_at) !== londonDay(Date.now())) return false;
+    if (when === "week" && londonDay(e.start_at) > londonDay(Date.now() + 6 * 86_400_000)) return false;
     if (freeOnly && !e.is_free) return false;
     // Unknown age limits are excluded from age-specific views: never imply
     // that an event is suitable for under-18s when the organiser has not said.
@@ -107,18 +122,55 @@ export default function EventsApp() {
     if (age === "16" && (e.age_min == null || e.age_min > 16)) return false;
     return true;
   }).filter(e => tab !== "saved" || saved.includes(e.id))
-    .sort((a,b) => tab === "popular" ? b.going_count - a.going_count : new Date(a.start_at).getTime() - new Date(b.start_at).getTime()), [events, query, category, area, date, freeOnly, age, tab, saved]);
+    .sort((a,b) => tab === "popular" ? b.going_count - a.going_count : new Date(a.start_at).getTime() - new Date(b.start_at).getTime()), [events, query, category, area, date, when, freeOnly, age, tab, saved]);
+
+  // Popular and Saved keep one list; Discover is split into days.
+  const groups: { heading: string | null; events: EventItem[] }[] = [];
+  for (const event of visible) {
+    const heading = tab === "home" ? dayHeading(event.start_at) : null;
+    const last = groups[groups.length - 1];
+    if (last && last.heading === heading) last.events.push(event);
+    else groups.push({ heading, events: [event] });
+  }
+  const clear = () => { setQuery(""); setCategory("All"); setArea("All areas"); setDate(""); setWhen("all"); setAge("under18"); setFreeOnly(false); };
+
+  function card(event: EventItem) {
+    const style = categoryStyle(event.category);
+    const d = dateLabel(event.start_at);
+    const isSaved = saved.includes(event.id), isGoing = going.includes(event.id);
+    return <article className="event-card" key={event.id}>
+      {event.image_url && <div className="event-image" style={{ backgroundImage: `url("${event.image_url}")` }}/>}
+      <div className="stub-row">
+        <div className="stub" style={{ background: style.color, color: style.ink }}><span>{d.weekday}</span><b>{d.day}</b><span>{d.month}</span></div>
+        <div className="event-content">
+          <h3>{event.name}</h3>
+          <div className="event-meta">{event.venue || "Venue TBC"}{event.area ? ` · ${event.area}` : ""}</div>
+          <div className="event-facts">
+            {money(event) === "Free" ? <span className="free">Free</span> : <b>{money(event)}</b>}
+            <time>{d.time}</time>
+            <span>{event.age_min == null ? "Check age with organiser" : `Ages ${event.age_min}+`}</span>
+          </div>
+        </div>
+        <button className={`save-btn ${isSaved ? "saved" : ""}`} onClick={() => toggleSaved(event.id)} aria-label="Save event" aria-pressed={isSaved}><Bookmark size={18} fill={isSaved ? "currentColor" : "none"}/></button>
+      </div>
+      <div className="card-actions">
+        <button className={`going-btn ${isGoing ? "is-going" : ""}`} onClick={() => toggleGoing(event.id)}><Check size={15}/>{isGoing ? "Going" : "I'm going"} · {event.going_count}</button>
+        {event.ticket_url && <a className="ticket-btn" href={event.ticket_url} target="_blank" rel="noreferrer"><Ticket size={15}/> Tickets</a>}
+      </div>
+    </article>;
+  }
 
   return <main className={dark ? "app dark" : "app"}>
     <header className="topbar">
-      <a className="brand" href="/"><span className="brand-mark">W</span><span>WHAT'S ON<span className="brand-dot">?</span><small>LONDON · AGES 16–25</small></span></a>
-      <button className="icon-btn" onClick={toggleDark} aria-label="Toggle dark mode">{dark ? <Sun size={19}/> : <Moon size={19}/>}</button>
+      <a className="brand" href="/" aria-label="What's On?">What’s On <span className="sticker">?</span></a>
+      <button className="icon-btn" onClick={toggleDark} aria-label="Toggle dark mode">{dark ? <Sun size={20}/> : <Moon size={20}/>}</button>
     </header>
     <section className="hero">
-      <div className="eyebrow"><span className="live-dot"/> YOUR CITY, YOUR PLANS</div>
-      <h1>Make plans.<br/><em>Make memories.</em></h1>
-      <p>Good things are happening in London. Find your next one.</p>
-      <div className="searchbox"><Search size={19}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search gigs, comedy, exhibitions…"/>{query && <button onClick={()=>setQuery("")}><X size={17}/></button>}</div>
+      <p>Things to do in London, ages 16–25.</p>
+      <div className="searchbox"><Search size={20}/><input aria-label="Search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Gigs, football, Hackney…"/>{query && <button onClick={()=>setQuery("")} aria-label="Clear search"><X size={18}/></button>}</div>
+      {tab !== "places" && <div className={`tiles ${category !== "All" ? "picked" : ""}`}>
+        {CATEGORY_STYLES.map(({ name, color, ink, Icon }) => <button key={name} className="tile" style={{ background: color, color: ink }} aria-pressed={category === name} onClick={()=>setCategory(category === name ? "All" : name)}><Icon size={22}/>{name}</button>)}
+      </div>}
     </section>
     <nav className="tabs">
       <button className={tab==="home"?"active":""} onClick={()=>setTab("home")}><Compass size={17}/> Discover</button>
@@ -129,36 +181,26 @@ export default function EventsApp() {
     {tab==="places" ? <Places adult={age==="any"} onAdult={()=>setAge("any")}/> : <>
     <section className="filters">
       <div className="filter-row">
-        <label><span>Category</span><select value={category} onChange={e=>setCategory(e.target.value)}>{categories.map(c=><option key={c}>{c}</option>)}</select></label>
         <label><span>Area</span><select value={area} onChange={e=>setArea(e.target.value)}>{areas.map(a=><option key={a}>{a}</option>)}</select></label>
         <label><span>Date</span><input type="date" value={date} onChange={e=>setDate(e.target.value)}/></label>
         <label><span>Age</span><select value={age} onChange={e=>setAge(e.target.value)}><option value="under18">Hide 18+</option><option value="16">Confirmed 16+ only</option><option value="any">I&apos;m 18+: show all</option></select></label>
       </div>
-      <button className={`free-toggle ${freeOnly?"selected":""}`} onClick={()=>setFreeOnly(!freeOnly)}><span className="checkbox">{freeOnly?<Check size={13}/>:null}</span> Free events only</button>
-      <button className="clear-filters" onClick={()=>{setQuery("");setCategory("All");setArea("All areas");setDate("");setAge("under18");setFreeOnly(false)}}>Clear filters</button>
+      <div className="when">
+        {([["all","Coming up"],["today","Today"],["week","This week"]] as const).map(([value,label]) => <button key={value} className={`chip ${when===value?"on":""}`} aria-pressed={when===value} onClick={()=>setWhen(value)}>{label}</button>)}
+        <button className={`chip ${freeOnly?"on":""}`} aria-pressed={freeOnly} onClick={()=>setFreeOnly(!freeOnly)}>{freeOnly && <Check size={15}/>} Free</button>
+        <button className="clear-filters" onClick={clear}>Show everything</button>
+      </div>
     </section>
     <section className="events-section">
-      <div className="section-heading"><div><div className="eyebrow">{tab==="popular"?"THE CROWD HAS SPOKEN":tab==="saved"?"YOUR SHORTLIST":"OUT THERE, LONDON"}</div><h2>{tab==="popular"?"Popular right now":tab==="saved"?"Saved events":"Coming up"}</h2></div><span className="result-count">{visible.length} EVENTS</span></div>
-      {loading ? <div className="empty">Loading what's on…</div> : visible.length===0 ? <div className="empty"><CalendarDays size={28}/><b>Nothing here just yet</b><span>Try changing your filters or check back soon.</span></div> :
-        <div className="event-grid">{visible.map(event=><article className="event-card" key={event.id}>
-          <div className="event-image" style={event.image_url?{backgroundImage:`linear-gradient(0deg,rgba(0,0,0,.55),transparent 70%),url("${event.image_url}")`}:undefined}>
-            {!event.image_url && <span className="image-placeholder">{(event.category||"EVENT").toUpperCase()}</span>}
-            <button className={`save-btn ${saved.includes(event.id)?"saved":""}`} onClick={()=>toggleSaved(event.id)} aria-label="Save event"><Bookmark size={18} fill={saved.includes(event.id)?"currentColor":"none"}/></button>
-            <span className="category-pill">{event.category||"Event"}</span>
-          </div>
-          <div className="event-content">
-            <div className="date-line">{dateLabel(event.start_at).day.toUpperCase()} · {dateLabel(event.start_at).date} <span>{dateLabel(event.start_at).time}</span></div>
-            <h3>{event.name}</h3>
-            <div className="event-meta"><span>{event.venue || "Venue TBC"}{event.area?` · ${event.area}`:""}</span></div>
-            <div className="event-facts"><b>{money(event)}</b><span>{event.age_min==null?"Check with organiser":`${event.age_min}+`}</span></div>
-            <div className="card-actions">
-              <button className={`going-btn ${going.includes(event.id)?"is-going":""}`} onClick={()=>toggleGoing(event.id)}><Check size={15}/>{going.includes(event.id)?"Going":"I'm going"} <span>· {event.going_count}</span></button>
-              {event.ticket_url && <a className="ticket-btn" href={event.ticket_url} target="_blank" rel="noreferrer"><Ticket size={15}/> Tickets</a>}
-            </div>
-          </div>
-        </article>)}</div>}
+      {tab !== "home" && <div className="section-heading"><h2>{tab==="popular"?"Popular right now":"Saved events"}</h2><span className="result-count">{visible.length} events</span></div>}
+      {loading ? <div aria-label="Loading events"><div className="skeleton"/><div className="skeleton"/><div className="skeleton"/></div>
+        : visible.length===0 ? <div className="empty"><b>Nothing matches that yet</b><span>Try another day, type or area.</span><button className="ticket-btn" onClick={clear}>Show everything</button></div>
+        : groups.map((group, i) => <div key={group.heading ?? i}>
+            {group.heading && <h2 className="day-heading">{group.heading}</h2>}
+            <div className="event-grid">{group.events.map(card)}</div>
+          </div>)}
     </section>
     </>}
-    <footer><b>WHAT'S ON<span className="brand-dot">?</span></b><span>Made for London. Made for you.</span><a href="/admin">Admin</a><small>Age limits are supplied by organisers. Always check before booking.</small></footer>
+    <footer><b>What’s On?</b><span>Made for London. Made for you.</span><a href="/admin">Admin</a><small>Age limits are supplied by organisers. Always check before booking.</small></footer>
   </main>;
 }

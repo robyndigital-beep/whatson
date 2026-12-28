@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { categoryStyle } from "@/lib/categories";
 
 type Venue = { id: string; name: string; venue_type: string; area: string | null; website_url: string | null; source_url: string; entry_age_policy: string };
 const PAGE = 30;
@@ -42,17 +43,24 @@ export default function Places({ adult, onAdult }: { adult: boolean; onAdult: ()
       </div>
     </section>
     <section className="events-section">
-      <div className="section-heading"><div><div className="eyebrow">{adult ? "LONDON" : "SPORT"}</div><h2>Places to go</h2></div><span className="result-count">{total} PLACES</span></div>
+      <div className="section-heading"><h2>Places to go</h2><span className="result-count">{total} places</span></div>
       {status === "loading" ? <div className="empty">Loading places…</div>
         : status === "failed" ? <div className="empty">Places couldn’t load.</div>
         : venues.length === 0 ? <div className="empty"><b>No places found</b></div>
-        : <div className="event-grid">{venues.map((v) => <article className="event-card" key={v.id}><div className="event-content">
-            <div className="date-line">{v.venue_type.toUpperCase()}</div>
-            <h3>{v.name}</h3>
-            <div className="event-meta">{v.area}</div>
-            <div className="event-facts"><span>{v.entry_age_policy}</span></div>
-            <div className="card-actions"><a className="ticket-btn" href={v.website_url || v.source_url} target="_blank" rel="noreferrer">{v.website_url ? "Website" : "Map listing"}</a></div>
-          </div></article>)}</div>}
+        : <div className="event-grid">{venues.map((v) => {
+            const style = categoryStyle(v.venue_type === "Sports" ? "Sports" : "Nightlife");
+            return <article className="event-card" key={v.id}>
+              <div className="stub-row">
+                <div className="stub" style={{ background: style.color, color: style.ink }}><style.Icon size={28}/></div>
+                <div className="event-content">
+                  <h3>{v.name}</h3>
+                  <div className="event-meta">{v.venue_type} · {v.area}</div>
+                  <div className="event-facts"><span>{v.entry_age_policy}</span></div>
+                </div>
+              </div>
+              <div className="card-actions"><a className="ticket-btn" href={v.website_url || v.source_url} target="_blank" rel="noreferrer">{v.website_url ? "Website" : "Map listing"}</a></div>
+            </article>;
+          })}</div>}
       {!adult && <p>Clubs, bars and pubs are for over-18s. <button className="clear-filters" onClick={onAdult}>I’m 18 or over</button></p>}
       {venues.length < total && <button className="clear-filters" onClick={() => setLimit(limit + PAGE)}>Show more</button>}
       <p><small>Some place data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>. Check opening times and entry rules before you go.</small></p>
