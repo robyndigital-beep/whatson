@@ -8,7 +8,7 @@ const SPORTS = ["stadium", "sports_centre", "ice_rink", "bowling_alley"];
 const FILTERS = ['["amenity"="pub"]', '["amenity"="bar"]', '["amenity"="nightclub"]',
   `["leisure"~"^(${SPORTS.join("|")})$"]["access"!~"^(private|no)$"]`];
 const query = (filter: string) => `[out:json][timeout:90];
-area["ISO3166-2"="GB-LND"]->.london;
+area["name"="Greater London"]["admin_level"="5"]->.london;
 nwr${filter}["name"](area.london);
 out tags center;`;
 
