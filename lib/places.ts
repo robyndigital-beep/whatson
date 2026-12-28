@@ -5,7 +5,7 @@ import { areaFromText, safeUrl, USER_AGENT } from "@/lib/web-events";
 const TYPES: Record<string, string> = { nightclub: "Nightclub", bar: "Bar", pub: "Pub" };
 const SPORTS = ["stadium", "sports_centre", "ice_rink", "bowling_alley"];
 const QUERY = `[out:json][timeout:40];
-area["ISO3166-2"="GB-LND"][admin_level=4]->.london;
+area["ISO3166-2"="GB-LND"]->.london;
 (
   nwr["amenity"~"^(bar|pub|nightclub)$"]["name"](area.london);
   nwr["leisure"~"^(${SPORTS.join("|")})$"]["name"]["access"!~"^(private|no)$"](area.london);
@@ -62,7 +62,9 @@ export async function importPlaces() {
     body: new URLSearchParams({ data: QUERY }),
   });
   if (!response.ok) throw new Error(`OpenStreetMap service answered ${response.status}. Try again later.`);
-  const rows = toVenues((await response.json()).elements ?? []);
+  const answer = await response.json();
+  const rows = toVenues(answer.elements ?? []);
+  if (!rows.length) throw new Error(`OpenStreetMap returned no places. ${answer.remark ?? ""}`.trim());
   const db = adminDb();
   for (let start = 0; start < rows.length; start += 500) {
     // is_visible is left out so that hidden places stay hidden.

@@ -97,3 +97,7 @@ revoke all on public.venues from anon, authenticated;
 grant select on public.venues to anon, authenticated;
 drop policy if exists "Public can read visible venues" on public.venues;
 create policy "Public can read visible venues" on public.venues for select using (is_visible);
+
+-- The server-only role needs access to run imports, voting and the admin page.
+grant usage on schema public to service_role;
+grant select, insert, update, delete on public.events, public.event_votes, public.event_sources, public.venues to service_role;
