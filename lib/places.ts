@@ -1,11 +1,15 @@
-// Clubs, bars and pubs in London from OpenStreetMap (ODbL: credit is required).
+// Clubs, bars, pubs and sports venues in London from OpenStreetMap (ODbL: credit is required).
 import { adminDb } from "@/lib/server";
 import { areaFromText, safeUrl, USER_AGENT } from "@/lib/web-events";
 
 const TYPES: Record<string, string> = { nightclub: "Nightclub", bar: "Bar", pub: "Pub" };
+const SPORTS = ["stadium", "sports_centre", "ice_rink", "bowling_alley"];
 const QUERY = `[out:json][timeout:40];
 area["ISO3166-2"="GB-LND"][admin_level=4]->.london;
-nwr["amenity"~"^(bar|pub|nightclub)$"]["name"](area.london);
+(
+  nwr["amenity"~"^(bar|pub|nightclub)$"]["name"](area.london);
+  nwr["leisure"~"^(${SPORTS.join("|")})$"]["name"]["access"!~"^(private|no)$"](area.london);
+);
 out tags center;`;
 
 function areaFromPoint(lat: number, lon: number): string {
@@ -24,16 +28,22 @@ export function venueWebsite(value: unknown): string | null {
   return safeUrl(/^https:\/\//i.test(first) ? first : `https://${first}`);
 }
 
-export function toSources(venues: { website_url: string | null }[]) {
-  const urls = new Set(venues.map((v) => v.website_url).filter((u): u is string => !!u && !NOT_VENUE_SITES.test(new URL(u).hostname)));
-  // Bars, pubs and clubs: treated as 18+ unless an admin decides otherwise.
-  return [...urls].map((url) => ({ url, category: "Nightlife", age_min: 18 }));
+export function toSources(venues: { website_url: string | null; venue_type: string }[]) {
+  const sources = new Map<string, { url: string; category: string; age_min: number | null }>();
+  for (const { website_url: url, venue_type } of venues) {
+    if (!url || NOT_VENUE_SITES.test(new URL(url).hostname)) continue;
+    // Bars, pubs and clubs are treated as 18+, even if a sports venue shares the website.
+    if (venue_type !== "Sports") sources.set(url, { url, category: "Nightlife", age_min: 18 });
+    else if (!sources.has(url)) sources.set(url, { url, category: "Sports", age_min: null });
+  }
+  return [...sources.values()];
 }
 
 export function toVenues(elements: any[], now = new Date()) {
   return elements.flatMap((el) => {
     const tags = el.tags ?? {};
-    const type = TYPES[tags.amenity];
+    const type = TYPES[tags.amenity]
+      ?? (SPORTS.includes(tags.leisure) && !["private", "no"].includes(tags.access) ? "Sports" : undefined);
     const lat = el.lat ?? el.center?.lat, lon = el.lon ?? el.center?.lon;
     if (!type || !tags.name) return [];
     const source_url = `https://www.openstreetmap.org/${el.type}/${el.id}`;

@@ -77,7 +77,7 @@ create table if not exists public.venues (
   source text not null,
   external_id text not null,
   name text not null,
-  venue_type text not null check (venue_type in ('Nightclub','Bar','Pub')),
+  venue_type text not null check (venue_type in ('Nightclub','Bar','Pub','Sports')),
   area text,
   website_url text,
   source_url text not null,
@@ -86,6 +86,8 @@ create table if not exists public.venues (
   updated_at timestamptz not null default now(),
   unique (source, external_id)
 );
+alter table public.venues drop constraint if exists venues_venue_type_check;
+alter table public.venues add constraint venues_venue_type_check check (venue_type in ('Nightclub','Bar','Pub','Sports'));
 alter table public.venues enable row level security;
 revoke all on public.venues from anon, authenticated;
 grant select on public.venues to anon, authenticated;

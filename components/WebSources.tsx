@@ -36,7 +36,7 @@ export default function WebSources({ secret }: { secret: string }) {
       <button className="wide" disabled={busy}>Add website</button>
     </form>
     <button disabled={busy} onClick={() => send("/api/admin/run", "POST", { job: "web" })}>Import events now</button>{" "}
-    <button disabled={busy} onClick={() => send("/api/admin/run", "POST", { job: "places" })}>Import clubs, bars and pubs now</button>
+    <button disabled={busy} onClick={() => send("/api/admin/run", "POST", { job: "places" })}>Import places now</button>
     {message && <p className="admin-message">{message}</p>}
     <label>Find a website<input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Part of the address" /></label>
     {sources.map((s) => <div className="admin-event" key={s.id}>

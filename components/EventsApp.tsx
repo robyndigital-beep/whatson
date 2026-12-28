@@ -126,8 +126,7 @@ export default function EventsApp() {
       <button className={tab==="saved"?"active":""} onClick={()=>setTab("saved")}><Bookmark size={17}/> Saved <span className="count">{saved.length}</span></button>
       <button className={tab==="places"?"active":""} onClick={()=>setTab("places")}><MapPin size={17}/> Places</button>
     </nav>
-    {tab==="places" ? (age==="any" ? <Places/> :
-      <section className="events-section"><div className="empty"><b>Clubs, bars and pubs are for over-18s</b><button className="going-btn" style={{flex:"none",padding:"0 16px"}} onClick={()=>setAge("any")}>I’m 18 or over</button></div></section>) : <>
+    {tab==="places" ? <Places adult={age==="any"} onAdult={()=>setAge("any")}/> : <>
     <section className="filters">
       <div className="filter-row">
         <label><span>Category</span><select value={category} onChange={e=>setCategory(e.target.value)}>{categories.map(c=><option key={c}>{c}</option>)}</select></label>
