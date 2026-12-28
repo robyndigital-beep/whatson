@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Bookmark, Check, Compass, Flame, MapPin, Moon, Search, Sun, Ticket, X } from "lucide-react";
+import { Bookmark, CalendarPlus, Check, Compass, Flame, MapPin, Moon, Search, Share2, Sun, Ticket, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import Places from "@/components/Places";
+import { calendarFile } from "@/lib/calendar";
 import { CATEGORY_STYLES, categoryStyle } from "@/lib/categories";
 
 type EventItem = {
@@ -106,6 +107,21 @@ export default function EventsApp() {
       setGoing(next); localStorage.setItem("wo_going", JSON.stringify(next)); load();
     }
   }
+  function addToCalendar(event: EventItem) {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([calendarFile(event)], { type: "text/calendar" }));
+    link.download = "event.ics";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  }
+  const [copied, setCopied] = useState("");
+  async function share(event: EventItem) {
+    const url = event.ticket_url || window.location.origin;
+    try {
+      if (navigator.share) await navigator.share({ title: event.name, url });
+      else { await navigator.clipboard.writeText(url); setCopied(event.id); setTimeout(() => setCopied(""), 2000); }
+    } catch { /* the visitor closed the share menu */ }
+  }
   function toggleDark() {
     const next = !dark; setDark(next); localStorage.setItem("wo_dark", String(next));
   }
@@ -163,6 +179,8 @@ export default function EventsApp() {
       </div>
       <div className="card-actions">
         <button className={`going-btn ${isGoing ? "is-going" : ""}`} onClick={() => toggleGoing(event.id)}><Check size={15}/>{isGoing ? "Going" : "I'm going"} · {event.going_count}</button>
+        <button className="round-btn" onClick={() => addToCalendar(event)} aria-label="Add to calendar" title="Add to calendar"><CalendarPlus size={18}/></button>
+        <button className="round-btn" onClick={() => share(event)} aria-label="Share" title="Share">{copied === event.id ? <Check size={18}/> : <Share2 size={18}/>}</button>
         {event.ticket_url && <a className="ticket-btn" href={event.ticket_url} target="_blank" rel="noreferrer"><Ticket size={15}/> Tickets</a>}
       </div>
     </article>;
@@ -209,6 +227,6 @@ export default function EventsApp() {
           </div>)}
     </section>
     </>}
-    <footer><b>What’s On?</b><span>Made for London. Made for you.</span><a href="/admin">Admin</a><small>Age limits are supplied by organisers. Always check before booking.</small></footer>
+    <footer><b>What’s On?</b><span>Made for London. Made for you.</span><a href="/privacy">Privacy</a><a href="/admin">Admin</a><small>Age limits are supplied by organisers. Always check before booking.</small></footer>
   </main>;
 }

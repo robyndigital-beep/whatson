@@ -6,7 +6,8 @@ A mobile-friendly events discovery app for London, aimed at ages 16–25.
 - Next.js 15 + TypeScript
 - Supabase Postgres database
 - Ticketmaster Discovery API
-- Vercel hosting and scheduled imports
+- Netlify hosting
+- GitHub Actions for the nightly imports
 - GitHub for source control
 
 ## 1. Create the database
@@ -35,12 +36,10 @@ npm run dev
 
 Open http://localhost:3000.
 
-## 4. Deploy from GitHub
-1. Create a new GitHub repository and push this project.
-2. In https://vercel.com, import the repository.
-3. Add every variable from `.env.example` under Project → Settings → Environment Variables.
-4. Deploy. Vercel's cron schedule in `vercel.json` calls `/api/import` every four hours on supported plans.
-5. Run one manual import by calling `GET https://YOUR_DOMAIN/api/import` with header `Authorization: Bearer YOUR_CRON_SECRET`.
+## 4. Deploy and import
+1. In Netlify, import this repository and add `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `ADMIN_SECRET` and `CRON_SECRET` as environment variables. Netlify then publishes each change to `main`.
+2. In GitHub, under Settings > Secrets and variables > Actions, add `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`.
+3. The **Nightly import** workflow collects places and events each night. Run it by hand from the Actions tab to test it.
 
 ## 5. Admin page
 Open `/admin` and enter the `ADMIN_SECRET` value. The secret is kept in the current browser tab's session storage and sent only to server API routes. Change it if it is ever exposed.

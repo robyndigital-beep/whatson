@@ -1,6 +1,0 @@
-{
-  "crons": [
-    { "path": "/api/import-web", "schedule": "0 0 * * *" },
-    { "path": "/api/import-places", "schedule": "0 23 * * *" }
-  ]
-}
