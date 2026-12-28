@@ -113,19 +113,47 @@ export function areaFromText(value: string): string {
   return "South London";
 }
 
+/** Follows redirects one at a time, so none can lead to a non-public address. */
 async function read(url: string) {
-  return fetch(url, { headers: { "User-Agent": USER_AGENT }, cache: "no-store", signal: AbortSignal.timeout(10000) });
+  const signal = AbortSignal.timeout(8000);
+  for (let hop = 0; hop < 5; hop++) {
+    const response = await fetch(url, { headers: { "User-Agent": USER_AGENT }, cache: "no-store", redirect: "manual", signal });
+    const next = response.status >= 300 && response.status < 400 ? response.headers.get("location") : null;
+    if (!next) return response;
+    const safe = safeUrl(next, url);
+    if (!safe) throw new Error("The page redirects to an address that isn't allowed");
+    url = safe;
+  }
+  throw new Error("Too many redirects");
 }
 
-async function readSource(source: Source): Promise<number> {
-  const url = safeUrl(source.url);
-  if (!url) throw new Error("Not a public https address");
+/** The first link on the same site that looks like a what's-on or events page. */
+export function eventsLink(html: string, pageUrl: string): string | null {
+  const host = (u: string) => new URL(u).hostname.replace(/^www\./, "");
+  for (const match of html.matchAll(/<a\b[^>]*href=["']([^"'#]+)["']/gi)) {
+    const link = safeUrl(match[1], pageUrl);
+    if (link && link !== pageUrl && host(link) === host(pageUrl) && /(what'?s[-_]?on|events?|gigs|listings)\b/i.test(new URL(link).pathname)) return link;
+  }
+  return null;
+}
+
+async function readPage(url: string): Promise<string> {
   const { origin, pathname, search } = new URL(url);
   const robots = await read(`${origin}/robots.txt`);
   if (robots.ok && !allowedByRobots(await robots.text(), pathname + search)) throw new Error("The site asks robots not to read this page");
   const response = await read(url);
   if (!response.ok) throw new Error(`The page answered ${response.status}`);
-  const rows = parseEvents(await response.text(), source);
+  return (await response.text()).slice(0, 2_000_000);
+}
+
+async function readSource(source: Source): Promise<number> {
+  const url = safeUrl(source.url);
+  if (!url) throw new Error("Not a public https address");
+  const html = await readPage(url);
+  let rows = parseEvents(html, source);
+  // A home page often only links to the events, so try that one page too.
+  const link = rows.length ? null : eventsLink(html, url);
+  if (link) rows = parseEvents(await readPage(link), { ...source, url: link });
   if (rows.length) {
     const { error } = await adminDb().from("events").upsert(rows, { onConflict: "source,external_id" });
     if (error) throw new Error(error.message);
@@ -137,22 +165,34 @@ export async function importWebEvents() {
   const db = adminDb();
   // Least recently read first, so a long list is worked through over several runs.
   const { data: sources, error } = await db.from("event_sources").select("id,url,category,age_min")
-    .eq("enabled", true).order("last_run_at", { ascending: true, nullsFirst: true }).limit(100);
+    .eq("enabled", true).order("last_run_at", { ascending: true, nullsFirst: true }).limit(600);
   if (error) throw new Error(error.message);
+  // Different sites are read side by side; pages on the same site take turns.
+  const sites = new Map<string, Source[]>();
+  for (const source of sources as Source[]) {
+    const host = safeUrl(source.url) ? new URL(source.url).hostname : source.url;
+    sites.set(host, [...(sites.get(host) ?? []), source]);
+  }
+  const queue = [...sites.values()];
   const started = Date.now();
   const results: { url: string; result: string }[] = [];
-  for (const source of sources as Source[]) {
-    if (Date.now() - started > 40000) break;
-    let result: string;
-    try {
-      const count = await readSource(source);
-      result = count ? `${count} upcoming events` : "No readable events on this page";
-    } catch (problem) {
-      result = problem instanceof Error ? problem.message : "Failed";
+  async function worker() {
+    for (let site = queue.shift(); site; site = queue.shift()) {
+      for (const source of site) {
+        if (Date.now() - started > 25000) return;
+        let result: string;
+        try {
+          const count = await readSource(source);
+          result = count ? `${count} upcoming events` : "No readable events";
+        } catch (problem) {
+          result = problem instanceof Error ? problem.message : "Failed";
+        }
+        await db.from("event_sources").update({ last_run_at: new Date().toISOString(), last_result: result }).eq("id", source.id);
+        results.push({ url: source.url, result });
+      }
     }
-    await db.from("event_sources").update({ last_run_at: new Date().toISOString(), last_result: result }).eq("id", source.id);
-    results.push({ url: source.url, result });
   }
+  await Promise.all(Array.from({ length: 15 }, worker));
   await db.from("events").update({ status: "past" }).lt("start_at", new Date().toISOString());
   return results;
 }

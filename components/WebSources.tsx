@@ -9,11 +9,12 @@ export default function WebSources({ secret }: { secret: string }) {
   const [category, setCategory] = useState("Music");
   const [age, setAge] = useState("");
   const [message, setMessage] = useState("");
+  const [search, setSearch] = useState("");
   const [busy, setBusy] = useState(false);
   const headers = { "Content-Type": "application/json", "x-admin-secret": secret };
 
-  async function load() { const r = await fetch("/api/admin/sources", { headers }); if (r.ok) setSources(await r.json()); }
-  useEffect(() => { load(); }, []);
+  async function load() { const r = await fetch(`/api/admin/sources?q=${encodeURIComponent(search)}`, { headers }); if (r.ok) setSources(await r.json()); }
+  useEffect(() => { load(); }, [search]);
   async function send(path: string, method: string, body: object) {
     setBusy(true); setMessage("Working…");
     try {
@@ -37,6 +38,7 @@ export default function WebSources({ secret }: { secret: string }) {
     <button disabled={busy} onClick={() => send("/api/admin/run", "POST", { job: "web" })}>Import events now</button>{" "}
     <button disabled={busy} onClick={() => send("/api/admin/run", "POST", { job: "places" })}>Import clubs, bars and pubs now</button>
     {message && <p className="admin-message">{message}</p>}
+    <label>Find a website<input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Part of the address" /></label>
     {sources.map((s) => <div className="admin-event" key={s.id}>
       <span><b>{s.url}</b><small>{s.category} · {s.last_result ?? "Not read yet"}</small></span>
       <button disabled={busy} onClick={() => send("/api/admin/sources", "PATCH", { id: s.id, enabled: !s.enabled })}>{s.enabled ? "Turn off" : "Turn on"}</button>

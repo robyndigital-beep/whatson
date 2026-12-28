@@ -15,6 +15,21 @@ function areaFromPoint(lat: number, lon: number): string {
   return east > 0 ? "East London" : "West London";
 }
 
+const NOT_VENUE_SITES = /(^|\.)(facebook|instagram|twitter|x|tiktok|google|linktr|tripadvisor|youtube)\.(com|ee|co\.uk)$/;
+
+/** The map often gives http or a bare domain, so ask for https. Social pages are not read. */
+export function venueWebsite(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const first = value.split(";")[0].trim().replace(/^http:\/\//i, "https://");
+  return safeUrl(/^https:\/\//i.test(first) ? first : `https://${first}`);
+}
+
+export function toSources(venues: { website_url: string | null }[]) {
+  const urls = new Set(venues.map((v) => v.website_url).filter((u): u is string => !!u && !NOT_VENUE_SITES.test(new URL(u).hostname)));
+  // Bars, pubs and clubs: treated as 18+ unless an admin decides otherwise.
+  return [...urls].map((url) => ({ url, category: "Nightlife", age_min: 18 }));
+}
+
 export function toVenues(elements: any[], now = new Date()) {
   return elements.flatMap((el) => {
     const tags = el.tags ?? {};
@@ -25,7 +40,7 @@ export function toVenues(elements: any[], now = new Date()) {
     return [{
       source: "osm", external_id: `${el.type}/${el.id}`, name: String(tags.name).slice(0, 200), venue_type: type,
       area: lat && lon ? areaFromPoint(lat, lon) : areaFromText(tags["addr:postcode"] ?? ""),
-      website_url: safeUrl(tags.website ?? tags["contact:website"]), source_url, updated_at: now.toISOString(),
+      website_url: venueWebsite(tags.website ?? tags["contact:website"]), source_url, updated_at: now.toISOString(),
     }];
   });
 }
@@ -44,5 +59,11 @@ export async function importPlaces() {
     const { error } = await db.from("venues").upsert(rows.slice(start, start + 500), { onConflict: "source,external_id" });
     if (error) throw new Error(error.message);
   }
-  return rows.length;
+  const sources = toSources(rows);
+  for (let start = 0; start < sources.length; start += 500) {
+    // Existing websites are left as they are, including ones turned off.
+    const { error } = await db.from("event_sources").upsert(sources.slice(start, start + 500), { onConflict: "url", ignoreDuplicates: true });
+    if (error) throw new Error(error.message);
+  }
+  return { places: rows.length, websites: sources.length };
 }

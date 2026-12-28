@@ -6,7 +6,11 @@ const unauthorised = () => NextResponse.json({ error: "Unauthorised" }, { status
 
 export async function GET(request: Request) {
   if (!isAdmin(request)) return unauthorised();
-  const { data, error } = await adminDb().from("event_sources").select("*").order("url");
+  // There can be thousands, so return the latest 100 that match the search.
+  const q = (new URL(request.url).searchParams.get("q") ?? "").replace(/[%_\\]/g, "");
+  let query = adminDb().from("event_sources").select("*");
+  if (q) query = query.ilike("url", `%${q}%`);
+  const { data, error } = await query.order("last_run_at", { ascending: false, nullsFirst: false }).order("url").limit(100);
   if (error) return NextResponse.json({ error: "Could not load websites" }, { status: 500 });
   return NextResponse.json(data);
 }
