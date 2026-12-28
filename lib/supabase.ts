@@ -1,7 +1,4 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { SUPABASE_PUBLIC_KEY, SUPABASE_URL } from "@/lib/supabase-public";
 
-const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-
-export const supabase: SupabaseClient | null =
-  url && anon ? createClient(url, anon) : null;
+export const supabase: SupabaseClient | null = createClient(SUPABASE_URL, SUPABASE_PUBLIC_KEY);
